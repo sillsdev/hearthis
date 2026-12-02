@@ -81,22 +81,15 @@
 		<CreateItem Include="$(RootDir)/output/$(Configuration)/*Tests.dll" Exclude="$(RootDir)\output\$(Configuration)\SIL.DblBundle.Tests.dll">
 			<Output ItemName="TestAssemblies" TaskParameter="Include" />
 		</CreateItem>
-		<NUnit3 Condition="'$(teamcity_version)' == ''"
+		<NUnit3
 			Assemblies="@(TestAssemblies)"
 			ToolPath="$(RootDir)/packages/NUnit.ConsoleRunner/tools"
-			ExcludeCategory="$(excludedCategories)"
+			ExcludeCategory="$(ExtraExcludeCategories)$(excludedCategories)"
 			WorkingDirectory="$(RootDir)/output/$(Configuration)"
 			Verbose="true"
 			OutputXmlFile="$(RootDir)/output/$(Configuration)/TestResults.xml"
-      UseNUnit3Xml = "true"
+			UseNUnit3Xml="true"
 			TeamCity="false"/>
-		<NUnit3 Condition="'$(teamcity_version)' != ''"
-			Assemblies="@(TestAssemblies)"
-			ToolPath="$(RootDir)/packages/NUnit.ConsoleRunner/tools"
-			ExcludeCategory="SkipOnTeamCity,$(excludedCategories)"
-			WorkingDirectory="$(RootDir)/output/$(Configuration)"
-			Verbose="true"
-			TeamCity="true"/>
 	</Target>
 	
 	<Target Name="copyLibL10ns" DependsOnTargets="RestoreLocalPackages">
