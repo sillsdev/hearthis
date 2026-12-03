@@ -92,7 +92,7 @@ jobs:
         run: msbuild build\build.proj /t:Build /p:Configuration=$env:Configuration /p:Version=$env:Version /m
 
       - name: Run Tests
-        run: msbuild build\build.proj /t:Test /p:Configuration=$env:Configuration /p:ExtraExcludeCategories=SkipInCI /m
+        run: msbuild build\build.proj /t:Test /p:Configuration=$env:Configuration /p:Version=$env:Version /p:ExtraExcludeCategories=SkipInCI /m
 
       - name: Upload test results
         if: always()
@@ -105,6 +105,11 @@ jobs:
   report:
     name: Test Report
     needs: build_test
+    # Run even if build_test failed (so failing tests are visible, not just a
+    # missing report), but skip for PRs from forks: GITHUB_TOKEN is read-only
+    # there regardless of the permissions block, so dorny/test-reporter can't
+    # create its check run and would otherwise fail every fork PR.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     steps:
     - uses: dorny/test-reporter@v3
