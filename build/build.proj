@@ -101,6 +101,7 @@
 			Verbose="true"
 			OutputXmlFile="$(RootDir)/output/$(Configuration)/TestResults.xml"
 			UseNUnit3Xml="true"
+			FailTaskIfAnyTestsFail="true"
 			TeamCity="false"/>
 	</Target>
 	
