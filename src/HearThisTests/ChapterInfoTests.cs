@@ -24,7 +24,12 @@ namespace HearThisTests
 
 		public class DummyBookInfo : BookInfo
 		{
-			private static readonly string s_folder = Path.GetTempPath();
+			// A dedicated, uniquely-named subfolder of TEMP, not TEMP itself: some CI runner images
+			// (observed on GitHub Actions' windows-latest) already have OS-generated files sitting
+			// directly under numbered folders like TEMP\2, which collided with this fixture's old
+			// scheme of using bare chapter-number folders (TEMP\0 .. TEMP\4) and made the "chapter
+			// folder starts empty" assertions in Setup() fail nondeterministically.
+			private static readonly string s_folder = Path.Combine(Path.GetTempPath(), "HearThisChapterInfoTests_" + Guid.NewGuid().ToString("N"));
 
 			public DummyBookInfo(string projectName, int number, IScriptProvider scriptProvider) : base(projectName, number, scriptProvider)
 			{
@@ -107,8 +112,7 @@ namespace HearThisTests
 		[OneTimeTearDown]
 		public void TestFixtureTeardown()
 		{
-			for (int i = 0; i <= 4; i++)
-				Directory.Delete(_bookInfo.GetChapterFolder(i), true);
+			Directory.Delete(Path.GetDirectoryName(_bookInfo.GetChapterFolder(0)), true);
 			_scriptureStub.Dispose();
 		}
 
