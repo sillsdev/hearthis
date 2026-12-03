@@ -10,6 +10,7 @@ using L10NSharp;
 using Paratext.Data;
 using SIL.IO;
 using SIL.Reporting;
+using SIL.TestUtilities;
 using static System.Text.Encoding;
 
 namespace HearThisTests
@@ -21,23 +22,25 @@ namespace HearThisTests
 		private ParatextScriptProvider _psp;
 		private BookInfo _bookInfo;
 		private bool _chapterInfoCreated;
+		private TemporaryFolder _tempFolder;
 
 		public class DummyBookInfo : BookInfo
 		{
+			private readonly string _folder;
+
 			// A dedicated, uniquely-named subfolder of TEMP, not TEMP itself: some CI runner images
 			// (observed on GitHub Actions' windows-latest) already have OS-generated files sitting
 			// directly under numbered folders like TEMP\2, which collided with this fixture's old
 			// scheme of using bare chapter-number folders (TEMP\0 .. TEMP\4) and made the "chapter
 			// folder starts empty" assertions in Setup() fail nondeterministically.
-			private static readonly string s_folder = Path.Combine(Path.GetTempPath(), "HearThisChapterInfoTests_" + Guid.NewGuid().ToString("N"));
-
-			public DummyBookInfo(string projectName, int number, IScriptProvider scriptProvider) : base(projectName, number, scriptProvider)
+			public DummyBookInfo(string projectName, int number, IScriptProvider scriptProvider, string folder) : base(projectName, number, scriptProvider)
 			{
+				_folder = folder;
 			}
 
 			public override string GetChapterFolder(int chapterNumber)
 			{
-				return Path.Combine(s_folder, chapterNumber.ToString(CultureInfo.InvariantCulture));
+				return Path.Combine(_folder, chapterNumber.ToString(CultureInfo.InvariantCulture));
 			}
 
 			public override int GetCountOfRecordingsForChapter(int chapterNumber)
@@ -101,8 +104,9 @@ namespace HearThisTests
 				new UsfmToken(UsfmTokenType.Text, null, "This is verse 3:2.", null)
 			};
 
+			_tempFolder = new TemporaryFolder("HearThisChapterInfoTests");
 			_psp = new ParatextScriptProvider(_scriptureStub);
-			_bookInfo = new DummyBookInfo("frog", 7, _psp);
+			_bookInfo = new DummyBookInfo("frog", 7, _psp, _tempFolder.Path);
 			_psp.LoadBook(7);
 
 			for (int i = 0; i <= 4; i++)
@@ -112,7 +116,7 @@ namespace HearThisTests
 		[OneTimeTearDown]
 		public void TestFixtureTeardown()
 		{
-			Directory.Delete(Path.GetDirectoryName(_bookInfo.GetChapterFolder(0)), true);
+			_tempFolder.Dispose();
 			_scriptureStub.Dispose();
 		}
 
