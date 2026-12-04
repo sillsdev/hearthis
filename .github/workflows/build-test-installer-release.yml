@@ -178,6 +178,44 @@ jobs:
             output/ReleaseNotes.htm
             DistFiles/ReleaseNotes.md
 
+  publish_to_software_sil_org:
+    name: Publish to software.sil.org
+    needs: build_test
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download installer artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: hearthis-installer
+
+      - name: Upload to software.sil.org
+        env:
+          SFTP_PRIVATE_KEY: ${{ secrets.HEARTHIS_SFTP_PRIVATE_KEY }}
+          SFTP_PASSPHRASE: ${{ secrets.HEARTHIS_SFTP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          echo "$SFTP_PRIVATE_KEY" > ~/.ssh/gha_hearthis
+          chmod 600 ~/.ssh/gha_hearthis
+          # Strip the passphrase from this throwaway copy of the key, since it only needs
+          # to exist for the lifetime of this job and sftp has no non-interactive way to
+          # supply a passphrase without the added complexity of ssh-agent/SSH_ASKPASS.
+          ssh-keygen -p -P "$SFTP_PASSPHRASE" -N "" -f ~/.ssh/gha_hearthis
+          # Host key fingerprint confirmed independently with TechOps (SIL) rather than
+          # trusted on first connect.
+          echo "software.sil.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJwY1f1tshznQKx9dc5CDFaZnan3s1quy6i0up1h9wUL" >> ~/.ssh/known_hosts
+          sftp -i ~/.ssh/gha_hearthis -o StrictHostKeyChecking=yes -b - gha_hearthis@software.sil.org << 'SFTP_COMMANDS'
+          cd upload_areas/hearthis
+          put HearThisInstaller*.exe
+          put *.download_info
+          put appcast.xml
+          put releasenotes.download_info
+          put ReleaseNotes.htm
+          put ReleaseNotes.md
+          SFTP_COMMANDS
+
   report:
     name: Test Report
     needs: build_test
