@@ -208,12 +208,12 @@ jobs:
           echo "software.sil.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJwY1f1tshznQKx9dc5CDFaZnan3s1quy6i0up1h9wUL" >> ~/.ssh/known_hosts
           sftp -i ~/.ssh/gha_hearthis -o StrictHostKeyChecking=yes -b - gha_hearthis@software.sil.org << 'SFTP_COMMANDS'
           cd upload_areas/hearthis
-          put HearThisInstaller*.exe
-          put *.download_info
-          put appcast.xml
-          put releasenotes.download_info
-          put ReleaseNotes.htm
-          put ReleaseNotes.md
+          put output/installer/HearThisInstaller*.exe
+          put output/installer/*.download_info
+          put output/installer/appcast.xml
+          put output/releasenotes.download_info
+          put output/ReleaseNotes.htm
+          put DistFiles/ReleaseNotes.md
           SFTP_COMMANDS
 
   report:
