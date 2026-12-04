@@ -177,6 +177,27 @@
 				   ReplacementText ="$(Version)" />
 	</Target>
 
+	<Target Name="GenerateBridgeAppcast">
+		<!-- Produces a standalone, correctly-versioned appcast.xml for publishing to
+			HearThis's legacy TeamCity artifact location only (the one still baked into
+			installations predating the move to GitHub Actions). TeamCity no longer builds
+			the installer itself, so this intentionally doesn't depend on Build/Installer:
+			it just patches the template with the version of whatever was actually built
+			and released via GitHub Actions, so existing installations can discover the new
+			release and fetch it from software.sil.org, same as the enclosure URL above has
+			always pointed to. This target (and the TeamCity build configuration that calls
+			it) can be retired once installations old enough to still poll the legacy URL
+			are no longer a concern. -->
+		<MakeDir Directories="$(RootDir)\output" ContinueOnError="true" />
+
+		<Copy SourceFiles="$(RootDir)\src\Installer\appcast.xml" DestinationFolder="$(RootDir)\output" />
+
+		<FileUpdate File="$(RootDir)\output\appcast.xml"
+			DatePlaceholder='DEV_RELEASE_DATE'
+			Regex='DEV_VERSION_NUMBER'
+			ReplacementText="$(Version)" />
+	</Target>
+
 	<!-- When building on TeamCity, use one of these targets to build a signed Installer. Pick the appropriate one depending on whether your project's output MUST be signed or it's only nice if it is. For example, a continuous build might use SignIfPossible, while a Publication build must use SignInstaller.-->
 	<Target Name="SignInstaller" DependsOnTargets="VersionNumbers; Installer">
 		<PropertyGroup>
