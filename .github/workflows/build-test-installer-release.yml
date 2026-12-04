@@ -109,7 +109,7 @@ jobs:
         # class of bug PR 1 fixed for HearThis.csproj's Version placeholder) — splitting
         # these across separate steps would make the second invocation's FileUpdate find
         # nothing left to replace.
-        run: msbuild build\build.proj /t:InstallerMsi;ConvertReleaseNotesToHtml;MakeDownloadPointers /p:Configuration=$env:Configuration /p:Version=$env:Version /m
+        run: msbuild build\build.proj "/t:InstallerMsi;ConvertReleaseNotesToHtml;MakeDownloadPointers" /p:Configuration=$env:Configuration /p:Version=$env:Version /m
 
       - name: Sign installer MSI
         if: ${{ github.event_name != 'pull_request' }}
