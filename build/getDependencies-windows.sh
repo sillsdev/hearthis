@@ -85,7 +85,7 @@ mkdir -p ../Downloads
 mkdir -p ../lib/dotnet
 
 # download artifact dependencies
-copy_auto http://build.palaso.org/guestAuth/repository/download/HearThis_HearThisStaticDependencies/latest.lastSuccessful/Lame.zip ../Downloads/Lame.zip
+copy_auto https://build.palaso.org/guestAuth/repository/download/HearThis_HearThisStaticDependencies/latest.lastSuccessful/Lame.zip ../Downloads/Lame.zip
 
 # extract downloaded zip files
 unzip -uqo ../Downloads/Lame.zip -d "../DistFiles/lame"
