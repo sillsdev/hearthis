@@ -1,0 +1,120 @@
+name: Build Test Installer Release
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+
+env:
+  Configuration: Release
+
+jobs:
+  build_test:
+    name: Build Test Installer Release
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.compute_version.outputs.version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+
+      - name: Compute Version
+        id: compute_version
+        shell: bash
+        run: |
+          git fetch --tags --force
+          git describe --tags --match "v*" --abbrev=0 || echo "No existing tag found"
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            Version="${GITHUB_REF#refs/tags/}"
+            Version="${Version#v}"
+            echo "version=$Version" >> $GITHUB_OUTPUT
+            echo "Version=$Version" >> $GITHUB_ENV
+            echo "detected tag push: $Version"
+            exit 0
+          fi
+
+          LAST_TAG=$(git describe --tags --match "v*" --abbrev=0 2>/dev/null || echo "")
+
+          if [[ -n "$LAST_TAG" ]]; then
+            BASE_VERSION="${LAST_TAG#v}"
+            MAJOR_MINOR="${BASE_VERSION%.*}"
+            LAST_PATCH="${BASE_VERSION##*.}"
+            COMMITS_SINCE_TAG=$(git rev-list ${LAST_TAG}..HEAD --count)
+            Version="${MAJOR_MINOR}.$((LAST_PATCH + 1000 + COMMITS_SINCE_TAG))"
+          else
+            COMMITS_SINCE_TAG=$(git rev-list HEAD --count)
+            Version="0.0.$((1000 + COMMITS_SINCE_TAG))"
+          fi
+
+          echo "version=$Version" >> $GITHUB_OUTPUT
+          echo "Version=$Version" >> $GITHUB_ENV
+          echo "no tag push; using $Version"
+
+      - name: Fetch static dependencies (Lame.zip)
+        shell: bash
+        # build.palaso.org is occasionally slow/flaky; retry a few times rather
+        # than failing the whole job on one dropped connection.
+        run: |
+          for attempt in 1 2 3; do
+            rm -f Downloads/Lame.zip
+            if bash build/getDependencies-windows.sh; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying..."
+            sleep 10
+          done
+          exit 1
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v4
+
+      - name: Restore NuGet packages
+        run: nuget restore HearThis.sln
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Build
+        run: msbuild build\build.proj /t:Build /p:Configuration=$env:Configuration /p:Version=$env:Version /m
+
+      - name: Run Tests
+        run: msbuild build\build.proj /t:Test /p:Configuration=$env:Configuration /p:Version=$env:Version /p:ExtraExcludeCategories=SkipInCI /m
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hearthis-test-results
+          if-no-files-found: error
+          path: output/${{ env.Configuration }}/TestResults.xml
+
+  report:
+    name: Test Report
+    needs: build_test
+    # Run even if build_test failed (so failing tests are visible, not just a
+    # missing report), but skip for PRs from forks: GITHUB_TOKEN is read-only
+    # there regardless of the permissions block, so dorny/test-reporter can't
+    # create its check run and would otherwise fail every fork PR.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    steps:
+    - uses: dorny/test-reporter@v3
+      with:
+        artifact: hearthis-test-results
+        name: NUnit Tests
+        path: '*.xml'
+        reporter: dotnet-nunit

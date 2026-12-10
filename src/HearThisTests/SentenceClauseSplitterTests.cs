@@ -180,7 +180,7 @@ namespace HearThisTests
 			}));
 		}
 
-		[Category("SkipOnTeamCity")]
+		[Category("SkipInCI")]
 		[Test]
 		public void BreakIntoChunks_SpeedTest()
 		{
