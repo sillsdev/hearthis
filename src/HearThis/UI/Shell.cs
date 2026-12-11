@@ -168,7 +168,7 @@ namespace HearThis.UI
 				WindowState = FormWindowState.Maximized;
 			}
 
-			UpdateChecker = new Sparkle(@"https://build.palaso.org/guestAuth/repository/download/HearThis_HearThisWinDevPublishPt8/.lastSuccessful/appcast.xml",
+			UpdateChecker = new Sparkle(@"https://software.sil.org/downloads/r/hearthis/appcast.xml",
 				Icon);
 			UpdateChecker.DoLaunchAfterUpdate = false; // The HearThis installer already takes care of launching.
 			// We don't want to do this until the main window is loaded because

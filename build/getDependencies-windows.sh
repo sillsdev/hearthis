@@ -88,5 +88,13 @@ mkdir -p ../lib/dotnet
 copy_auto https://build.palaso.org/guestAuth/repository/download/HearThis_HearThisStaticDependencies/latest.lastSuccessful/Lame.zip ../Downloads/Lame.zip
 
 # extract downloaded zip files
+# GitHub's windows runner images have intermittently dropped unzip (bundled with Git for
+# Windows) from PATH across image updates; fall back to PowerShell's Expand-Archive, which
+# every supported Windows version has, rather than depend on that PATH entry.
+if command -v unzip >/dev/null 2>&1
+then
 unzip -uqo ../Downloads/Lame.zip -d "../DistFiles/lame"
+else
+powershell -NoProfile -Command "Expand-Archive -Path '../Downloads/Lame.zip' -DestinationPath '../DistFiles/lame' -Force"
+fi
 # End of script
