@@ -113,6 +113,31 @@ namespace HearThisTests
 			}
 		}
 
+		[Test]
+		public void LoadBook_BreakByVerse_OnlyGenuineParagraphStartIsFlagged()
+		{
+			// Verses 1-3 all belong to the same "p" paragraph. Breaking by verse splits them
+			// into separate recording blocks, but only the first (verse 1) is a real paragraph
+			// start; verses 2 and 3 are mid-paragraph verse breaks and must not be flagged as
+			// paragraph starts, or paragraph-pause normalization would insert a paragraph-sized
+			// pause between verses of what may be a single long sentence (e.g., in the Pauline
+			// epistles).
+			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
+			{
+				stub.UsfmTokens = CreateTestGenesis();
+				var psp = new ParatextScriptProvider(stub);
+				InitializeRangeToBreakByVerse(psp.ProjectSettings, 001001001, 001050026);
+				psp.LoadBook(0); // load Genesis
+
+				Assert.That(psp.GetBlock(0, 1, 1).Text, Is.EqualTo("In the beginning, God."));
+				Assert.That(psp.GetBlock(0, 1, 1).ParagraphStart, Is.True);
+				Assert.That(psp.GetBlock(0, 1, 2).Text, Is.EqualTo("Formless and void."));
+				Assert.That(psp.GetBlock(0, 1, 2).ParagraphStart, Is.False);
+				Assert.That(psp.GetBlock(0, 1, 3).Text, Is.EqualTo("John's favorite verse."));
+				Assert.That(psp.GetBlock(0, 1, 3).ParagraphStart, Is.False);
+			}
+		}
+
 		[TestCase(true, ExpectedResult = 5)]
 		[TestCase(true, true, ExpectedResult = 5)]
 		[TestCase(false, ExpectedResult = 4)]
