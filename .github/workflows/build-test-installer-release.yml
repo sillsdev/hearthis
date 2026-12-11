@@ -1,0 +1,234 @@
+name: Build Test Installer Release
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+
+env:
+  Configuration: Release
+
+jobs:
+  build_test:
+    name: Build Test Installer Release
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.compute_version.outputs.version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+
+      - name: Compute Version
+        id: compute_version
+        shell: bash
+        run: |
+          git fetch --tags --force
+          git describe --tags --match "v*" --abbrev=0 || echo "No existing tag found"
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            Version="${GITHUB_REF#refs/tags/}"
+            Version="${Version#v}"
+            echo "version=$Version" >> $GITHUB_OUTPUT
+            echo "Version=$Version" >> $GITHUB_ENV
+            echo "detected tag push: $Version"
+            exit 0
+          fi
+
+          LAST_TAG=$(git describe --tags --match "v*" --abbrev=0 2>/dev/null || echo "")
+
+          if [[ -n "$LAST_TAG" ]]; then
+            BASE_VERSION="${LAST_TAG#v}"
+            MAJOR_MINOR="${BASE_VERSION%.*}"
+            LAST_PATCH="${BASE_VERSION##*.}"
+            COMMITS_SINCE_TAG=$(git rev-list ${LAST_TAG}..HEAD --count)
+            Version="${MAJOR_MINOR}.$((LAST_PATCH + 1000 + COMMITS_SINCE_TAG))"
+          else
+            COMMITS_SINCE_TAG=$(git rev-list HEAD --count)
+            Version="0.0.$((1000 + COMMITS_SINCE_TAG))"
+          fi
+
+          echo "version=$Version" >> $GITHUB_OUTPUT
+          echo "Version=$Version" >> $GITHUB_ENV
+          echo "no tag push; using $Version"
+
+      - name: Fetch static dependencies (Lame.zip)
+        shell: bash
+        # build.palaso.org is occasionally slow/flaky; retry a few times rather
+        # than failing the whole job on one dropped connection.
+        run: |
+          for attempt in 1 2 3; do
+            rm -f Downloads/Lame.zip
+            if bash build/getDependencies-windows.sh; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying..."
+            sleep 10
+          done
+          exit 1
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v4
+
+      - name: Restore NuGet packages
+        run: nuget restore HearThis.sln
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Build
+        run: msbuild build\build.proj /t:Build /p:Configuration=$env:Configuration /p:Version=$env:Version /m
+
+      - name: Run Tests
+        run: msbuild build\build.proj /t:Test /p:Configuration=$env:Configuration /p:Version=$env:Version /p:ExtraExcludeCategories=SkipInCI /m
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hearthis-test-results
+          if-no-files-found: error
+          path: output/${{ env.Configuration }}/TestResults.xml
+
+      - name: Build installer MSI and release artifacts
+        # InstallerMsi, ConvertReleaseNotesToHtml, and MakeDownloadPointers run as ONE
+        # msbuild invocation deliberately: UpdateReleaseNotes's version/date stamping of
+        # DistFiles/ReleaseNotes.md is a literal, non-idempotent FileUpdate regex (same
+        # class of bug PR 1 fixed for HearThis.csproj's Version placeholder) — splitting
+        # these across separate steps would make the second invocation's FileUpdate find
+        # nothing left to replace.
+        run: msbuild build\build.proj "/t:InstallerMsi;ConvertReleaseNotesToHtml;MakeDownloadPointers" /p:Configuration=$env:Configuration /p:Version=$env:Version /m
+
+      - name: Sign installer MSI
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: sillsdev/codesign/trusted-signing-action@v3
+        with:
+          credentials: ${{ secrets.TRUSTED_SIGNING_CREDENTIALS }}
+          files-folder: output/installer
+          files-folder-filter: HearThis.msi
+
+      - name: Build installer bundle
+        run: msbuild build\build.proj /t:InstallerBundle /p:Configuration=$env:Configuration /p:Version=$env:Version /m
+
+      # A Burn bundle must have its engine signed *before* the attached container is
+      # reattached: insignia -ab records that signature's location, which Burn needs to
+      # find the container once the whole bundle is signed. See
+      # https://wixtoolset.org/docs/v3/overview/insignia/
+      - name: Detach installer engine
+        if: ${{ github.event_name != 'pull_request' }}
+        shell: pwsh
+        run: |
+          $bundles = @(Get-ChildItem output/installer -Filter "HearThisInstaller*.exe")
+          if ($bundles.Count -ne 1) { throw "Expected exactly one installer bundle, found $($bundles.Count)" }
+          $insignia = if ($env:WIX) { Join-Path $env:WIX "bin\insignia.exe" } else { "C:\Program Files (x86)\WiX Toolset v3.14\bin\insignia.exe" }
+          if (-not (Test-Path $insignia)) { throw "insignia.exe not found at $insignia" }
+          "INSIGNIA=$insignia" >> $env:GITHUB_ENV
+          $engineDir = New-Item -ItemType Directory -Force "${{ runner.temp }}/engine"
+          & $insignia -nologo -ib $bundles[0].FullName -o (Join-Path $engineDir $bundles[0].Name)
+          if ($LASTEXITCODE -ne 0) { throw "insignia -ib failed" }
+
+      - name: Sign installer engine
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: sillsdev/codesign/trusted-signing-action@v3
+        with:
+          credentials: ${{ secrets.TRUSTED_SIGNING_CREDENTIALS }}
+          files-folder: ${{ runner.temp }}/engine
+          files-folder-filter: HearThisInstaller*.exe
+
+      # Argument order matters: the signed engine first, then the bundle holding the container.
+      - name: Reattach signed engine
+        if: ${{ github.event_name != 'pull_request' }}
+        shell: pwsh
+        run: |
+          $bundle = Get-ChildItem output/installer -Filter "HearThisInstaller*.exe" | Select-Object -First 1
+          $engine = Join-Path "${{ runner.temp }}/engine" $bundle.Name
+          & $env:INSIGNIA -nologo -ab $engine $bundle.FullName -o $bundle.FullName
+          if ($LASTEXITCODE -ne 0) { throw "insignia -ab failed" }
+
+      - name: Sign installer bundle
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: sillsdev/codesign/trusted-signing-action@v3
+        with:
+          credentials: ${{ secrets.TRUSTED_SIGNING_CREDENTIALS }}
+          files-folder: output/installer
+          files-folder-filter: HearThisInstaller*.exe
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: hearthis-installer
+          if-no-files-found: error
+          path: |
+            output/installer/HearThisInstaller*.exe
+            output/installer/*.download_info
+            output/installer/appcast.xml
+            output/releasenotes.download_info
+            output/ReleaseNotes.htm
+            DistFiles/ReleaseNotes.md
+
+  publish_to_software_sil_org:
+    name: Publish to software.sil.org
+    needs: build_test
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download installer artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: hearthis-installer
+
+      - name: Upload to software.sil.org
+        env:
+          SFTP_PRIVATE_KEY: ${{ secrets.HEARTHIS_SFTP_PRIVATE_KEY }}
+          SFTP_PASSPHRASE: ${{ secrets.HEARTHIS_SFTP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          echo "$SFTP_PRIVATE_KEY" > ~/.ssh/gha_hearthis
+          chmod 600 ~/.ssh/gha_hearthis
+          # Strip the passphrase from this throwaway copy of the key, since it only needs
+          # to exist for the lifetime of this job and sftp has no non-interactive way to
+          # supply a passphrase without the added complexity of ssh-agent/SSH_ASKPASS.
+          ssh-keygen -p -P "$SFTP_PASSPHRASE" -N "" -f ~/.ssh/gha_hearthis
+          # Host key fingerprint confirmed independently with TechOps (SIL) rather than
+          # trusted on first connect.
+          echo "software.sil.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJwY1f1tshznQKx9dc5CDFaZnan3s1quy6i0up1h9wUL" >> ~/.ssh/known_hosts
+          sftp -i ~/.ssh/gha_hearthis -o StrictHostKeyChecking=yes -b - gha_hearthis@software.sil.org << 'SFTP_COMMANDS'
+          cd upload_areas/hearthis
+          put output/installer/HearThisInstaller*.exe
+          put output/installer/*.download_info
+          put output/installer/appcast.xml
+          put output/releasenotes.download_info
+          put output/ReleaseNotes.htm
+          put DistFiles/ReleaseNotes.md
+          SFTP_COMMANDS
+
+  report:
+    name: Test Report
+    needs: build_test
+    # Run even if build_test failed (so failing tests are visible, not just a
+    # missing report), but skip for PRs from forks: GITHUB_TOKEN is read-only
+    # there regardless of the permissions block, so dorny/test-reporter can't
+    # create its check run and would otherwise fail every fork PR.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    steps:
+    - uses: dorny/test-reporter@v3
+      with:
+        artifact: hearthis-test-results
+        name: NUnit Tests
+        path: '*.xml'
+        reporter: dotnet-nunit

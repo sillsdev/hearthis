@@ -22,8 +22,15 @@
 		<Exec Command='$(NuGetCommand) install NUnit.ConsoleRunner -excludeVersion -source "$(PackageSources)" -solutionDirectory "$(SolutionDir)."' />
 		<Exec Command='$(NuGetCommand) install NUnit.Extension.TeamCityEventListener -excludeVersion -source "$(PackageSources)" -solutionDirectory "$(SolutionDir)."' />
 		<Exec Command='$(NuGetCommand) install SIL.libpalaso.l10ns -excludeVersion -Version 15.0.0 -source "$(PackageSources)" -solutionDirectory "$(SolutionDir)."' />
+		<!-- _RestartBuildMarker forces this self-referencing MSBuild call to use a global-property
+		     set that differs from whatever invoked this build.proj in the first place (e.g. an
+		     external /p:Configuration= on the command line). Without it, when the caller's global
+		     properties happen to match what's passed here, MSBuild reuses the already-loaded (and
+		     already-evaluated) project instance instead of re-parsing it, so the UsingTask
+		     Condition="Exists(...)" checks below never notice that the Exec calls above just
+		     installed the files, and every task they declare silently fails to register. -->
 		<MSBuild Projects="$(MSBuildProjectFullPath)" Targets="BuildInternal"
-			Properties="Configuration=$(Configuration)" Condition="$(RestartBuild)" />
+			Properties="Configuration=$(Configuration);_RestartBuildMarker=1" Condition="$(RestartBuild)" />
 	</Target>
 	
 	<Import Project="$(SILReleaseTasksProps)" Condition="Exists('$(SILReleaseTasksProps)')" />
@@ -38,18 +45,8 @@
 		Condition="Exists('$(SILBuildTasksDLL)')" />
 
 	<Target Name="VersionNumbers">
-		<Message Text="BUILD_NUMBER: $(BUILD_NUMBER)" Importance="high"/>
-
-		<Split Input="$(BUILD_NUMBER)" Delimiter="." OutputSubString="2">
-		<Output TaskParameter="ReturnValue" PropertyName="BuildCounter" />
-		</Split>
-
-		<Message Text="BuildCounter: $(BuildCounter)" Importance="high"/>
-
-		<!-- Note, after some thought, we've decided this is the best place to keep the version number (not on TeamCity, not in the assemblies).     -->
-		<!-- When updating strings in crowdin, the version number in l10n.proj should also be set to match the current version number.     -->
 		<PropertyGroup>
-			<Version>3.5.$(BuildCounter)</Version>
+			<Version Condition="'$(Version)' == ''">1.0.0</Version>
 		</PropertyGroup>
 
 		<Message Text="Version: $(Version)" Importance="high"/>
@@ -57,12 +54,17 @@
 
 	<Target Name="SetAssemblyVersion" DependsOnTargets="VersionNumbers">
 		<Message Text="Updating version in csproj files" Importance="high"/>
+		<!-- The regex is anchored on the "Replaced by FileUpdate" comment (not just the literal
+		     "0.0.0.0" placeholder) so this stays idempotent: a CI workflow that invokes build.proj
+		     more than once against the same checkout (e.g. a separate Build step and Test step)
+		     re-stamps whatever version is already there instead of failing to match a placeholder
+		     that a prior invocation already replaced. -->
 		<FileUpdate File="$(RootDir)\src\HearThis\HearThis.csproj"
-			Regex='&lt;Version&gt;0\.0\.0\.0&lt;/Version&gt;'
-			ReplacementText="&lt;Version&gt;$(Version)&lt;/Version&gt;" />
+			Regex='&lt;Version&gt;[^&lt;]*&lt;/Version&gt; &lt;!-- Replaced by FileUpdate in build/build.proj --&gt;'
+			ReplacementText="&lt;Version&gt;$(Version)&lt;/Version&gt; &lt;!-- Replaced by FileUpdate in build/build.proj --&gt;" />
 		<FileUpdate File="$(RootDir)\src\HearThisTests\HearThisTests.csproj"
-			Regex='&lt;Version&gt;0\.0\.0\.0&lt;/Version&gt;'
-			ReplacementText="&lt;Version&gt;$(Version)&lt;/Version&gt;" />
+			Regex='&lt;Version&gt;[^&lt;]*&lt;/Version&gt; &lt;!-- Replaced by FileUpdate in build/build.proj --&gt;'
+			ReplacementText="&lt;Version&gt;$(Version)&lt;/Version&gt; &lt;!-- Replaced by FileUpdate in build/build.proj --&gt;" />
 	</Target>
 
 	<Target Name="Build">
@@ -91,22 +93,16 @@
 		<CreateItem Include="$(RootDir)/output/$(Configuration)/*Tests.dll" Exclude="$(RootDir)\output\$(Configuration)\SIL.DblBundle.Tests.dll">
 			<Output ItemName="TestAssemblies" TaskParameter="Include" />
 		</CreateItem>
-		<NUnit3 Condition="'$(teamcity_version)' == ''"
+		<NUnit3
 			Assemblies="@(TestAssemblies)"
 			ToolPath="$(RootDir)/packages/NUnit.ConsoleRunner/tools"
-			ExcludeCategory="$(excludedCategories)"
+			ExcludeCategory="$(ExtraExcludeCategories)$(excludedCategories)"
 			WorkingDirectory="$(RootDir)/output/$(Configuration)"
 			Verbose="true"
 			OutputXmlFile="$(RootDir)/output/$(Configuration)/TestResults.xml"
-      UseNUnit3Xml = "true"
+			UseNUnit3Xml="true"
+			FailTaskIfAnyTestsFail="true"
 			TeamCity="false"/>
-		<NUnit3 Condition="'$(teamcity_version)' != ''"
-			Assemblies="@(TestAssemblies)"
-			ToolPath="$(RootDir)/packages/NUnit.ConsoleRunner/tools"
-			ExcludeCategory="SkipOnTeamCity,$(excludedCategories)"
-			WorkingDirectory="$(RootDir)/output/$(Configuration)"
-			Verbose="true"
-			TeamCity="true"/>
 	</Target>
 	
 	<Target Name="copyLibL10ns" DependsOnTargets="RestoreLocalPackages">
@@ -181,6 +177,27 @@
 				   ReplacementText ="$(Version)" />
 	</Target>
 
+	<Target Name="GenerateBridgeAppcast">
+		<!-- Produces a standalone, correctly-versioned appcast.xml for publishing to
+			HearThis's legacy TeamCity artifact location only (the one still baked into
+			installations predating the move to GitHub Actions). TeamCity no longer builds
+			the installer itself, so this intentionally doesn't depend on Build/Installer:
+			it just patches the template with the version of whatever was actually built
+			and released via GitHub Actions, so existing installations can discover the new
+			release and fetch it from software.sil.org, same as the enclosure URL above has
+			always pointed to. This target (and the TeamCity build configuration that calls
+			it) can be retired once installations old enough to still poll the legacy URL
+			are no longer a concern. -->
+		<MakeDir Directories="$(RootDir)\output" ContinueOnError="true" />
+
+		<Copy SourceFiles="$(RootDir)\src\Installer\appcast.xml" DestinationFolder="$(RootDir)\output" />
+
+		<FileUpdate File="$(RootDir)\output\appcast.xml"
+			DatePlaceholder='DEV_RELEASE_DATE'
+			Regex='DEV_VERSION_NUMBER'
+			ReplacementText="$(Version)" />
+	</Target>
+
 	<!-- When building on TeamCity, use one of these targets to build a signed Installer. Pick the appropriate one depending on whether your project's output MUST be signed or it's only nice if it is. For example, a continuous build might use SignIfPossible, while a Publication build must use SignInstaller.-->
 	<Target Name="SignInstaller" DependsOnTargets="VersionNumbers; Installer">
 		<PropertyGroup>
@@ -196,29 +213,41 @@
 		</PropertyGroup>
 	</Target>
 
-	<Target Name="Installer" DependsOnTargets="VersionNumbers; MakeWixForDistFiles; Build; UpdateReleaseNotes ">
+	<!-- Installer now just chains the two halves below — split so CI can sign the MSI
+		 before the bundle embeds its hash (see InstallerBundle's BuildProjectReferences). -->
+	<Target Name="Installer" DependsOnTargets="InstallerMsi; InstallerBundle" />
 
-		<!-- set the version number in the installer configuration program.  Perhaps there's a way to just send in the variables rather than this brute-force changing of the script, but I haven't figured that out. -->
-
+	<Target Name="InstallerMsi" DependsOnTargets="VersionNumbers; MakeWixForDistFiles; Build; UpdateReleaseNotes">
 		<FileUpdate File="$(RootDir)\src\Installer\Installer.wxs"
 			Regex='Property_ProductVersion = ".*"'
 			ReplacementText="Property_ProductVersion = &quot;$(Version)&quot;" />
+
+		<Message Text="Making Installer MSI Version: $(Version)" Importance="high"  />
+
+		<MSBuild
+			Projects="$(RootDir)\src\Installer\Installer.wixproj"
+			Targets="Rebuild"
+			Properties="Configuration=$(Configuration);Platform=$(Platform)" />
+	</Target>
+
+	<Target Name="InstallerBundle" DependsOnTargets="VersionNumbers">
 		<FileUpdate File="$(RootDir)\src\Installer\Bootstrapper\HearThis Bootstrap Installer.wxs"
 			Regex='Property_ProductVersion = ".*"'
 			ReplacementText="Property_ProductVersion = &quot;$(Version)&quot;" />
 
-		<Message Text="Making Installer Version: $(Version)" Importance="high"  />
-
+		<!-- BuildProjectReferences=false: use the already-built MSI as-is (in CI, already
+			 signed by this point) rather than rebuilding it, which would both discard its
+			 signature and change the hash the bundle records for it. -->
 		<MSBuild
-			Projects="$(RootDir)\src\Installer\Installer.sln"
+			Projects="$(RootDir)\src\Installer\Bootstrapper\HearThis Bootstrap Installer.wixproj"
 			Targets="Rebuild"
-			Properties="Configuration=$(Configuration)" />
+			Properties="Configuration=$(Configuration);Platform=$(Platform);BuildProjectReferences=false" />
 		<Message Text="Build Complete"/>
 
 		<PropertyGroup>
 			<InstallerPathWithVersion>$(RootDir)\output\installer\HearThisInstaller-$(Version).exe</InstallerPathWithVersion>
 		</PropertyGroup>
-	
+
 		<!-- remove an existing one with the same name, if necessary -->
 		<Delete Files="$(InstallerPathWithVersion)" TreatErrorsAsWarnings="false" />
 
@@ -227,7 +256,6 @@
 
 		<!-- remove the installer which has no version number (wouldn't need this if the copy above was a move, instead) -->
 		<Delete Files="$(RootDir)\output\installer\HearThisInstaller.exe" TreatErrorsAsWarnings="false" />
-
 	</Target>
 
 	<Target Name="MakeWixForDistFiles" DependsOnTargets="copyLibL10ns">
