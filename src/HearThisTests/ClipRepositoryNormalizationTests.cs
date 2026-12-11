@@ -613,6 +613,55 @@ namespace HearThisTests
 			}
 		}
 
+		private static double GetDuration(string wavPath)
+		{
+			using (var reader = new WaveFileReader(wavPath))
+				return reader.TotalTime.TotalSeconds;
+		}
+
+		[Test]
+		public void MergeAudioFiles_ReduceNoiseEnabledDoublePassNoPauseTypes_ReflectsNoiseReductionPaddingInAdjustments()
+		{
+			// In double-pass mode (the default), the noise-reduced copy becomes the audio
+			// that gets joined and published, and noise reduction can change a clip's
+			// duration. The returned adjustments must reflect that actual change rather than
+			// assume noise reduction is duration-neutral, or verse-label timestamps will
+			// drift out of sync with the published audio.
+			Environment.SetEnvironmentVariable(ClipRepository.kSinglePassNoiseReductionEnvVar, null);
+			using (var output = new TempFile())
+			using (var clip1 = TempFile.WithExtension(".wav"))
+			using (var clip2 = TempFile.WithExtension(".wav"))
+			using (var reduced1 = TempFile.WithExtension(".wav"))
+			using (var reduced2 = TempFile.WithExtension(".wav"))
+			{
+				ClipRepositorySilenceDetectionTests.WriteWavFile(clip1.Path, (0.997, false));
+				ClipRepositorySilenceDetectionTests.WriteWavFile(clip2.Path, (1.003, false));
+				var settings = new StubAudioNormalizationSettings { ReduceNoise = true };
+				var progress = new StringBuilderProgress();
+
+				var adjustments = ClipRepository.MergeAudioFiles(
+					new List<string> { clip1.Path, clip2.Path }, output.Path, progress, settings);
+
+				Assert.That(progress.ErrorEncountered, Is.False);
+
+				// Independently reproduce what the per-clip noise-reduction pass inside
+				// MergeAudioFiles must have measured, so this test isn't just restating the
+				// production code's own arithmetic back at itself.
+				File.Delete(reduced1.Path);
+				File.Delete(reduced2.Path);
+				ClipRepository.ReduceNoise(clip1.Path, reduced1.Path, new StringBuilderProgress());
+				ClipRepository.ReduceNoise(clip2.Path, reduced2.Path, new StringBuilderProgress());
+
+				var expectedAdjustment1 = GetDuration(reduced1.Path) - GetDuration(clip1.Path);
+				var expectedAdjustment2 = GetDuration(reduced2.Path) - GetDuration(clip2.Path);
+
+				Assert.That(expectedAdjustment1, Is.GreaterThan(0),
+					"test premise: noise reduction must actually pad this clip's duration");
+				Assert.That(adjustments[0], Is.EqualTo(expectedAdjustment1).Within(0.001));
+				Assert.That(adjustments[1], Is.EqualTo(expectedAdjustment2).Within(0.001));
+			}
+		}
+
 		[Test]
 		public void MergeAudioFiles_ClipPauseEnabled_WorkingCopiesIsRemovedAfterCompletion()
 		{

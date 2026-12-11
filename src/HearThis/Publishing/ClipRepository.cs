@@ -1304,6 +1304,18 @@ namespace HearThis.Publishing
 									clipPathBeingNoiseReduced = clipPath;
 									measureFiles[i] = Combine(measureFolderPath, GetFileName(clipPath));
 									ReduceNoise(clipPath, measureFiles[i], progress);
+
+									if (NoiseReductionModeIsDoublePass)
+									{
+										// arnndn pads its output up to the next 10ms frame boundary,
+										// so in double-pass mode (where this noise-reduced copy becomes
+										// the audio that gets joined and published) that padding has to
+										// be folded in here to keep verse-label timestamps in sync with
+										// the actual joined audio.
+										clipDurationAdjustments[i] +=
+											GetWavDurationInSeconds(measureFiles[i]) -
+											GetWavDurationInSeconds(clipPath);
+									}
 								}
 								pathsOfFilesToMeasure = measureFiles;
 
