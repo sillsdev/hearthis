@@ -165,6 +165,55 @@ namespace HearThisTests
 			Assert.That(theirLink.FilesPut, Has.Count.EqualTo(0));
 		}
 
+		/// <summary>
+		/// Test for (GlyssenScript) projects where an entire testament has no content and
+		/// <see cref="Project.Project(ScriptProviderBase)"/> removes those books from the
+		/// list of Books, leaving a BookInfo's BookNumber out of sync with its position
+		/// in the list. (Caught while investigating work to be done for HT-488.
+		/// </summary>
+		[Test]
+		public void MergeChapter_BookNumberDoesNotMatchItsPositionInBooksList_FindsCorrectBook()
+		{
+			var theirLink = new FakeLink();
+			var ourLink = new FakeLink();
+			var fakeProvider = new FakeProvider();
+			fakeProvider.Blocks[Tuple.Create(1, 1)] = new[] { "line0", "line1", "line2" };
+			var project = new Project(fakeProvider);
+			// FakeProvider only defines two books, "Genesis" (number 0) and "Matthew"
+			// (number 1) -- these numbers are specific to this fake and don't reflect
+			// real canonical book numbers. Removing book 0 here simulates the sparse
+			// book list produced for an NT-only GlyssenScript project, where an entire
+			// testament's worth of books is removed from the front of the list, leaving
+			// the remaining books' BookNumber values out of sync with their position.
+			project.Books.RemoveAt(0);
+			var merger = new MergerWithBlockTracking(project, ourLink, theirLink);
+			ourLink.ListFilesData[GetOurChapterPath("myProj", "Matthew", 1)] =
+				"1.wav;2014-12-29 13:23:17;f\n2.mp4;2014-12-29 13:23:25;f";
+			merger.MergeChapter(1, 1);
+			Assert.That(theirLink.FilesCopied, Has.Count.EqualTo(0),
+				"should not have copied any files from theirs");
+			var info = GetInfoElement(ourLink, theirLink, "Matthew", 1);
+			VerifySourceLine(info, 0, "line0");
+			VerifySourceLine(info, 1, "line1");
+			VerifySourceLine(info, 2, "line2");
+		}
+
+		/// <summary>
+		/// If a caller asks to merge a chapter for a book number that isn't in the project at
+		/// all (not merely relocated), MergeChapter should not throw; it should just skip it.
+		/// </summary>
+		[Test]
+		public void MergeChapter_BookNumberNotInProject_DoesNotThrowAndDoesNothing()
+		{
+			var theirLink = new FakeLink();
+			var ourLink = new FakeLink();
+			var project = new Project(new FakeProvider());
+			var merger = new MergerWithBlockTracking(project, ourLink, theirLink);
+			Assert.That(() => merger.MergeChapter(99, 1), Throws.Nothing);
+			Assert.That(theirLink.FilesCopied, Has.Count.EqualTo(0));
+			Assert.That(ourLink.FilesPut, Has.Count.EqualTo(0));
+		}
+
 		private const string ThreeLineSource = @"<?xml version='1.0' encoding='utf-8'?>
 <ChapterInfo Number='1'>
   <Recordings>
