@@ -219,9 +219,16 @@ namespace HearThis.Script
 		/// ScriptLine. (Basically, this is a convenience to still get the trimming logic and the
 		/// creation of a ScriptLine that comes back as an IEnumerable. But it means that the
 		/// method name is kind of misleading in this case.)</param>
+		/// <param name="isParagraphStart">Whether this accumulated text actually begins a source
+		/// paragraph, as opposed to merely starting a new recording-block container (e.g., a
+		/// verse-by-verse break requested by <c>RangesToBreakByVerse</c> mid-paragraph). Only the
+		/// first resulting block is affected; it is marked <see cref="ScriptLine.ParagraphStart"/>
+		/// only when this is true, so pause normalization doesn't treat a mid-paragraph recording
+		/// break as a paragraph boundary.</param>
 		/// <returns>Collection of script blocks (portions of the script that will be recorded as
 		/// individual clips) that comprise this paragraph.</returns>
-		public IEnumerable<ScriptLine> BreakIntoBlocks(bool keepTogether = false)
+		public IEnumerable<ScriptLine> BreakIntoBlocks(bool keepTogether = false,
+			bool isParagraphStart = true)
 		{
 			_finalLineNumber0Based = _initialLineNumber0Based;
 
@@ -231,7 +238,7 @@ namespace HearThis.Script
 			while (_text.Length > 1 && Char.IsWhiteSpace(_text[_text.Length - 1]))
 				_text.Remove(_text.Length - 1, 1);
 
-			bool paragraphStart = true;
+			bool paragraphStart = isParagraphStart;
 
 			foreach (var chunk in GetChunks(keepTogether))
 			{
