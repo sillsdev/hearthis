@@ -7,6 +7,7 @@ using System.Text;
 using HearThis.Publishing;
 using HearThis.Script;
 using L10NSharp;
+using NAudio.Wave;
 using NUnit.Framework;
 using SIL.IO;
 using SIL.Progress;
@@ -469,9 +470,9 @@ namespace HearThisTests
 				using (var chapter2 = TempFile.WithFilename(ClipRepository.GetPathToLineRecording(projectName, "John", 2, 1)))
 				{
 					// Leading 0.1s (below the [0.3, 0.6] outer-edge range), trailing 0.4s.
-					ClipRepositorySilenceDetectionTests.WriteWavFile(chapter1.Path, (0.1, true), (1.0, false), (0.4, true));
+					WriteWavFile(chapter1.Path, (0.1, true), (1.0, false), (0.4, true));
 					// Leading 0.4s, trailing 1.0s (above the [0.3, 0.6] outer-edge range).
-					ClipRepositorySilenceDetectionTests.WriteWavFile(chapter2.Path, (0.4, true), (1.0, false), (1.0, true));
+					WriteWavFile(chapter2.Path, (0.4, true), (1.0, false), (1.0, true));
 
 					var progress = new StringBuilderProgress();
 					publishingModel.Publish(progress);
@@ -559,9 +560,9 @@ namespace HearThisTests
 				using (var exodus = TempFile.WithFilename(ClipRepository.GetPathToLineRecording(projectName, "Exodus", 1, 1)))
 				{
 					// Trailing silence (1.0s) is above the max (0.6s).
-					ClipRepositorySilenceDetectionTests.WriteWavFile(genesis.Path, (1.0, false), (1.0, true));
+					WriteWavFile(genesis.Path, (1.0, false), (1.0, true));
 					// Leading silence (1.0s) is above the max (0.6s).
-					ClipRepositorySilenceDetectionTests.WriteWavFile(exodus.Path, (1.0, true), (1.0, false));
+					WriteWavFile(exodus.Path, (1.0, true), (1.0, false));
 
 					var progress = new StringBuilderProgress();
 					publishingModel.Publish(progress);
@@ -767,7 +768,7 @@ namespace HearThisTests
 				{
 					// No leading silence at all (0.0s), well below the outer-edge min (0.5s), so
 					// ConstrainOuterEdge pads it up to 0.5s -- this chapter's whole leading offset.
-					ClipRepositorySilenceDetectionTests.WriteWavFile(chapter1.Path, (1.0, false));
+					WriteWavFile(chapter1.Path, (1.0, false));
 
 					var progress = new StringBuilderProgress();
 					publishingModel.Publish(progress);
@@ -821,11 +822,11 @@ namespace HearThisTests
 					// Chapter 1's own leading edge (0.5s) is exactly at Min, so ConstrainOuterEdge
 					// makes no change -- chapter 1's own leading offset stays 0, isolating the
 					// effect below to the interior boundary alone.
-					ClipRepositorySilenceDetectionTests.WriteWavFile(chapter1.Path, (0.5, true), (1.0, false), (0.1, true));
+					WriteWavFile(chapter1.Path, (0.5, true), (1.0, false), (0.1, true));
 					// Chapter 2's own trailing edge (0.5s, the book's last chapter) is also
 					// exactly at Min/Max-adjacent and within range, so its own outer edge is
 					// likewise unaffected.
-					ClipRepositorySilenceDetectionTests.WriteWavFile(chapter2.Path, (0.1, true), (1.0, false), (0.5, true));
+					WriteWavFile(chapter2.Path, (0.1, true), (1.0, false), (0.5, true));
 
 					var progress = new StringBuilderProgress();
 					publishingModel.Publish(progress);
@@ -875,7 +876,7 @@ namespace HearThisTests
 				{
 					// Leading silence well outside what any Min/Max would leave unconstrained,
 					// if chapter pause were (incorrectly) still being applied.
-					ClipRepositorySilenceDetectionTests.WriteWavFile(chapter1.Path, (0.5, true), (1.0, false));
+					WriteWavFile(chapter1.Path, (0.5, true), (1.0, false));
 
 					var progress = new StringBuilderProgress();
 					publishingModel.Publish(progress);
@@ -2950,6 +2951,54 @@ namespace HearThisTests
 			Assert.That(testProjectFolder.EndsWith(testProject),
 				"Uh-oh. the implementation of ClipRepository.GetChapterFolder must have changed!");
 			RobustIO.DeleteDirectoryAndContents(testProjectFolder);
+		}
+
+		/// <summary>
+		/// Writes a 16-bit mono PCM WAV file consisting of the requested segments of pure
+		/// silence (digital zero) or a 440 Hz tone at about -6 dBFS (well above the -35 dB
+		/// threshold used by the silence detection).
+		/// </summary>
+		internal static void WriteWavFile(string path, params (double Seconds, bool Silent)[] segments)
+		{
+			const int sampleRate = 44100;
+			var samples = new List<short>();
+			foreach (var segment in segments)
+			{
+				var count = (int)(segment.Seconds * sampleRate);
+				for (var i = 0; i < count; i++)
+				{
+					samples.Add(segment.Silent ? (short)0
+						: (short)(short.MaxValue * 0.5 * Math.Sin(2 * Math.PI * 440 * i / sampleRate)));
+				}
+			}
+
+			using (var writer = new BinaryWriter(File.Create(path)))
+			{
+				var dataSize = samples.Count * sizeof(short);
+				writer.Write(Encoding.ASCII.GetBytes("RIFF"));
+				writer.Write(36 + dataSize);
+				writer.Write(Encoding.ASCII.GetBytes("WAVE"));
+				writer.Write(Encoding.ASCII.GetBytes("fmt "));
+				writer.Write(16); // fmt chunk size
+				writer.Write((short)1); // PCM
+				writer.Write((short)1); // mono
+				writer.Write(sampleRate);
+				writer.Write(sampleRate * sizeof(short)); // byte rate
+				writer.Write((short)sizeof(short)); // block align
+				writer.Write((short)16); // bits per sample
+				writer.Write(Encoding.ASCII.GetBytes("data"));
+				writer.Write(dataSize);
+				foreach (var sample in samples)
+					writer.Write(sample);
+			}
+		}
+
+		internal static double GetWavDurationInSeconds(string path)
+		{
+			// WaveFileReader.TotalTime is a TimeSpan, which only has millisecond resolution --
+			// too coarse to detect the sub-millisecond differences these tests check for.
+			using (var reader = new WaveFileReader(path))
+				return (double)reader.Length / reader.WaveFormat.AverageBytesPerSecond;
 		}
 
 		private class TestChapterInfo : ChapterRecordingInfoBase

@@ -452,8 +452,8 @@ namespace HearThisTests
 		public void MergeAudioFiles_ErrorNormalizingPauses_RecordsFailureAgainstPauseNormalizationStepAndWarns()
 		{
 			// Requires FFmpeg installed at the expected path. The invalid (empty) clip makes
-			// FFmpeg fail when the pause loop tries to lengthen the pause (the impossibly
-			// tight range forces that attempt).
+			// FFmpeg's silencedetect fail while measuring its leading silence, before the pause
+			// loop ever decides whether to add or remove pause.
 			// Pre-loading one fewer than the cap means the failure from this call -- if it is
 			// recorded against PauseNormalization, as expected -- is the one that tips the
 			// breaker, so ShouldAttempt going false below actually proves the attribution.
@@ -506,8 +506,8 @@ namespace HearThisTests
 				// Tone-only clips (no explicit silence segment) measure ~0 leading/trailing
 				// silence, so a min well above that forces ConstrainBoundary to add blank
 				// space to clip2's start.
-				ClipRepositorySilenceDetectionTests.WriteWavFile(clip1.Path, (1.0, false));
-				ClipRepositorySilenceDetectionTests.WriteWavFile(clip2.Path, (1.0, false));
+				ClipRepositoryTests.WriteWavFile(clip1.Path, (1.0, false));
+				ClipRepositoryTests.WriteWavFile(clip2.Path, (1.0, false));
 				var settings = new StubAudioNormalizationSettings
 				{
 					ClipPause = new PauseData(true, 1.0, 2.0),
@@ -531,8 +531,8 @@ namespace HearThisTests
 			using (var clip1 = TempFile.WithExtension(".wav"))
 			using (var clip2 = TempFile.WithExtension(".wav"))
 			{
-				ClipRepositorySilenceDetectionTests.WriteWavFile(clip1.Path, (1.0, false), (0.6, true));
-				ClipRepositorySilenceDetectionTests.WriteWavFile(clip2.Path, (0.4, true), (1.0, false));
+				ClipRepositoryTests.WriteWavFile(clip1.Path, (1.0, false), (0.6, true));
+				ClipRepositoryTests.WriteWavFile(clip2.Path, (0.4, true), (1.0, false));
 				var settings = new StubAudioNormalizationSettings
 				{
 					ClipPause = new PauseData(true, 0, 0.5),
@@ -565,11 +565,11 @@ namespace HearThisTests
 			using (var clip3 = TempFile.WithExtension(".wav"))
 			{
 				// clip1: 1.0s tone, 0.1s trailing silence.
-				ClipRepositorySilenceDetectionTests.WriteWavFile(clip1.Path, (1.0, false), (0.1, true));
+				ClipRepositoryTests.WriteWavFile(clip1.Path, (1.0, false), (0.1, true));
 				// clip2: 0.1s leading silence, 1.0s tone, 5.0s trailing silence.
-				ClipRepositorySilenceDetectionTests.WriteWavFile(clip2.Path, (0.1, true), (1.0, false), (5.0, true));
+				ClipRepositoryTests.WriteWavFile(clip2.Path, (0.1, true), (1.0, false), (5.0, true));
 				// clip3: 0.5s leading silence, 1.0s tone.
-				ClipRepositorySilenceDetectionTests.WriteWavFile(clip3.Path, (0.5, true), (1.0, false));
+				ClipRepositoryTests.WriteWavFile(clip3.Path, (0.5, true), (1.0, false));
 
 				var settings = new StubAudioNormalizationSettings
 				{
@@ -634,8 +634,8 @@ namespace HearThisTests
 			using (var reduced1 = TempFile.WithExtension(".wav"))
 			using (var reduced2 = TempFile.WithExtension(".wav"))
 			{
-				ClipRepositorySilenceDetectionTests.WriteWavFile(clip1.Path, (0.997, false));
-				ClipRepositorySilenceDetectionTests.WriteWavFile(clip2.Path, (1.003, false));
+				ClipRepositoryTests.WriteWavFile(clip1.Path, (0.997, false));
+				ClipRepositoryTests.WriteWavFile(clip2.Path, (1.003, false));
 				var settings = new StubAudioNormalizationSettings { ReduceNoise = true };
 				var progress = new StringBuilderProgress();
 
@@ -1369,7 +1369,7 @@ namespace HearThisTests
 			{
 				// Long enough for ffmpeg's loudnorm to produce a real measurement, so this exercises
 				// StandardNormalizeVolume's normal two-pass path.
-				ClipRepositorySilenceDetectionTests.WriteWavFile(chapterWav.Path, (8.0, false));
+				ClipRepositoryTests.WriteWavFile(chapterWav.Path, (8.0, false));
 
 				var publisher = new AudiBiblePublishingMethod(new MockEncoder(), "xyz");
 				var model = CreateModel();

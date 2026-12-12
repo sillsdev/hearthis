@@ -24,7 +24,7 @@ namespace HearThisTests
 			try
 			{
 				var sourcePath = Path.Combine(folder, "chapter one.wav");
-				ClipRepositorySilenceDetectionTests.WriteWavFile(sourcePath, (1.0, false));
+				ClipRepositoryTests.WriteWavFile(sourcePath, (1.0, false));
 				var destPathWithoutExtension = Path.Combine(folder, "output");
 				var progress = new StringBuilderProgress();
 

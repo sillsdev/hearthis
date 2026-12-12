@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using HearThis.Publishing;
 using L10NSharp;
-using NAudio.Wave;
 using NUnit.Framework;
 using SIL.IO;
 using SIL.Progress;
@@ -26,15 +25,15 @@ namespace HearThisTests
 		}
 
 		[Test]
-		public void ConstrainBoundary_CombinedSilenceBelowMin_AddsBlankSpaceToStartOfCurrentAndReturnsAdjustment()
+		public void ConstrainBoundary_CombinedSilenceBelowMin_AddsSilenceToStartOfCurrentAndReturnsAdjustment()
 		{
 			using (var previous = TempFile.WithExtension(".wav"))
 			using (var current = TempFile.WithExtension(".wav"))
 			{
 				// previous: 1.0s tone, 0.6s trailing silence
-				ClipRepositorySilenceDetectionTests.WriteWavFile(previous.Path, (1.0, false), (0.6, true));
+				ClipRepositoryTests.WriteWavFile(previous.Path, (1.0, false), (0.6, true));
 				// current: 0.4s leading silence, 1.0s tone
-				ClipRepositorySilenceDetectionTests.WriteWavFile(current.Path, (0.4, true), (1.0, false));
+				ClipRepositoryTests.WriteWavFile(current.Path, (0.4, true), (1.0, false));
 
 				var pause = new PauseData(true, 1.5, 3.0); // combined 1.0s is below min 1.5s
 				var progress = new StringBuilderProgress();
@@ -56,9 +55,9 @@ namespace HearThisTests
 			using (var current = TempFile.WithExtension(".wav"))
 			{
 				// previous: 1.0s tone, 0.6s trailing silence
-				ClipRepositorySilenceDetectionTests.WriteWavFile(previous.Path, (1.0, false), (0.6, true));
+				ClipRepositoryTests.WriteWavFile(previous.Path, (1.0, false), (0.6, true));
 				// current: 0.4s leading silence, 1.0s tone
-				ClipRepositorySilenceDetectionTests.WriteWavFile(current.Path, (0.4, true), (1.0, false));
+				ClipRepositoryTests.WriteWavFile(current.Path, (0.4, true), (1.0, false));
 
 				var pause = new PauseData(true, 0, 0.5); // combined 1.0s is above max 0.5s
 				var progress = new StringBuilderProgress();
@@ -82,8 +81,8 @@ namespace HearThisTests
 			using (var previous = TempFile.WithExtension(".wav"))
 			using (var current = TempFile.WithExtension(".wav"))
 			{
-				ClipRepositorySilenceDetectionTests.WriteWavFile(previous.Path, (1.0, false), (0.6, true));
-				ClipRepositorySilenceDetectionTests.WriteWavFile(current.Path, (0.4, true), (1.0, false));
+				ClipRepositoryTests.WriteWavFile(previous.Path, (1.0, false), (0.6, true));
+				ClipRepositoryTests.WriteWavFile(current.Path, (0.4, true), (1.0, false));
 
 				var pause = new PauseData(true, 0.5, 1.5); // combined 1.0s is within [0.5, 1.5]
 				var progress = new StringBuilderProgress();
@@ -106,12 +105,12 @@ namespace HearThisTests
 			{
 				// The "join" files look like they need no adjustment (combined 2.0s, within
 				// [1.5, 3.0])...
-				ClipRepositorySilenceDetectionTests.WriteWavFile(previousJoin.Path, (1.0, false), (1.0, true));
-				ClipRepositorySilenceDetectionTests.WriteWavFile(currentJoin.Path, (1.0, true), (1.0, false));
+				ClipRepositoryTests.WriteWavFile(previousJoin.Path, (1.0, false), (1.0, true));
+				ClipRepositoryTests.WriteWavFile(currentJoin.Path, (1.0, true), (1.0, false));
 				// ...but the "measure" files (e.g. noise-reduced copies) report much less
 				// silence, which should be what actually drives the decision.
-				ClipRepositorySilenceDetectionTests.WriteWavFile(previousMeasure.Path, (1.0, false), (0.2, true));
-				ClipRepositorySilenceDetectionTests.WriteWavFile(currentMeasure.Path, (0.2, true), (1.0, false));
+				ClipRepositoryTests.WriteWavFile(previousMeasure.Path, (1.0, false), (0.2, true));
+				ClipRepositoryTests.WriteWavFile(currentMeasure.Path, (0.2, true), (1.0, false));
 
 				var pause = new PauseData(true, 1.5, 3.0);
 				var progress = new StringBuilderProgress();
@@ -130,21 +129,21 @@ namespace HearThisTests
 		[Test]
 		public void ConstrainBoundary_CombinedSilenceAboveMax_ReturnedAdjustmentsMatchActualMeasuredDurationChange()
 		{
-			// ffmpeg's -acodec copy trim (used by RemoveEndingBlankSpace/RemoveBeginningBlankSpace)
-			// rounds to whole demuxer packets, so the amount actually removed from a file is not
-			// always exactly the requested amount. The returned adjustment must reflect what was
+			// RemoveTrailingSilence/RemoveLeadingSilence round the requested amount down
+			// to the nearest whole sample, so the amount actually removed from a file can be
+			// slightly less than the requested amount. The returned adjustment must reflect what was
 			// actually applied -- otherwise anything built from it (verse-index timing) drifts
-			// by the rounding error. kToleranceInSeconds (0.1) is too loose to catch that drift
-			// (typically tens of milliseconds), so this test measures each file's real duration
-			// change directly instead of relying on the requested takeOff amounts.
+			// by the rounding error. kToleranceInSeconds (0.1) is too loose to catch that drift,
+			// so this test measures each file's real duration change directly instead of relying
+			// on the requested takeOff amounts.
 			using (var previous = TempFile.WithExtension(".wav"))
 			using (var current = TempFile.WithExtension(".wav"))
 			{
-				ClipRepositorySilenceDetectionTests.WriteWavFile(previous.Path, (1.0, false), (0.6, true));
-				ClipRepositorySilenceDetectionTests.WriteWavFile(current.Path, (0.4, true), (1.0, false));
+				ClipRepositoryTests.WriteWavFile(previous.Path, (1.0, false), (0.6, true));
+				ClipRepositoryTests.WriteWavFile(current.Path, (0.4, true), (1.0, false));
 
-				var originalPreviousDuration = GetWavDurationInSeconds(previous.Path);
-				var originalCurrentDuration = GetWavDurationInSeconds(current.Path);
+				var originalPreviousDuration = ClipRepositoryTests.GetWavDurationInSeconds(previous.Path);
+				var originalCurrentDuration = ClipRepositoryTests.GetWavDurationInSeconds(current.Path);
 
 				var pause = new PauseData(true, 0, 0.5); // combined 1.0s is above max 0.5s
 				var progress = new StringBuilderProgress();
@@ -152,18 +151,15 @@ namespace HearThisTests
 				var (previousAdjustment, currentAdjustment) = ClipRepository.ConstrainBoundary(
 					previous.Path, current.Path, pause, progress);
 
-				var actualPreviousAdjustment = GetWavDurationInSeconds(previous.Path) - originalPreviousDuration;
-				var actualCurrentAdjustment = GetWavDurationInSeconds(current.Path) - originalCurrentDuration;
+				var actualPreviousAdjustment =
+					ClipRepositoryTests.GetWavDurationInSeconds(previous.Path) - originalPreviousDuration;
+				var actualCurrentAdjustment =
+					ClipRepositoryTests.GetWavDurationInSeconds(current.Path) - originalCurrentDuration;
 
 				Assert.That(previousAdjustment, Is.EqualTo(actualPreviousAdjustment).Within(0.001));
 				Assert.That(currentAdjustment, Is.EqualTo(actualCurrentAdjustment).Within(0.001));
 			}
 		}
 
-		private static double GetWavDurationInSeconds(string path)
-		{
-			using (var reader = new WaveFileReader(path))
-				return reader.TotalTime.TotalSeconds;
-		}
 	}
 }

@@ -104,7 +104,7 @@ namespace HearThisTests
 			var tracker = new AudioProcessingErrorTracker();
 			using (var validClip = TempFile.WithExtension(".wav"))
 			{
-				ClipRepositorySilenceDetectionTests.WriteWavFile(validClip.Path, (1.0, false));
+				ClipRepositoryTests.WriteWavFile(validClip.Path, (1.0, false));
 
 				for (int i = 0; i < AudioProcessingErrorTracker.MaxConsecutiveFailures; i++)
 					tracker.RecordFailure(AudioProcessingStep.NoiseReduction, validClip.Path);

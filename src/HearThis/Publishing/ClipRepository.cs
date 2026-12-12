@@ -1553,8 +1553,8 @@ namespace HearThis.Publishing
 		/// silence of the current file (or, if <paramref name="previousMeasurePath"/>/
 		/// <paramref name="currentMeasurePath"/> are supplied, measures those instead -- used by
 		/// the clip-level caller to measure noise-reduced copies so background noise cannot
-		/// obscure where the real silence is), treats their sum as the boundary's total blank
-		/// space, and if that total falls outside the range, either adds the shortfall to the
+		/// obscure where the real silence is), treats their sum as the boundary's total pause
+		/// duration, and if that total falls outside the range, either adds the shortfall to the
 		/// start of the current file, or proportionally trims the excess from the end of the
 		/// previous file and the start of the current file, weighted by how much natural
 		/// silence each side already has.
@@ -1569,25 +1569,25 @@ namespace HearThis.Publishing
 				previousMeasurePath ?? previousFilePath, progress);
 			var leadingSilenceCurrent = GetDurationOfLeadingSilence(
 				currentMeasurePath ?? currentFilePath, progress);
-			var totalBlankSpace = trailingSilencePrevious + leadingSilenceCurrent;
+			var totalExistingPause = trailingSilencePrevious + leadingSilenceCurrent;
 
-			if (totalBlankSpace < pause.Min)
+			if (totalExistingPause < pause.Min)
 			{
-				var diff = pause.Min - totalBlankSpace;
+				var diff = pause.Min - totalExistingPause;
 
-				// Add blank space to beginning of clip
+				// Add pause to beginning of clip
 				AdjustAudioFileWithRollback(currentFilePath, (tempPath, destPath) =>
 				{
-					AddBlankSpace(tempPath, destPath, diff, 0, progress);
+					AddSilence(tempPath, destPath, diff, 0);
 					return diff;
 				});
 
 				return (0, diff);
 			}
 
-			if (totalBlankSpace > pause.Max)
+			if (totalExistingPause > pause.Max)
 			{
-				var takeOffAll = totalBlankSpace - pause.Max;
+				var takeOffAll = totalExistingPause - pause.Max;
 				var ratioPreviousToCurrent = Math.Abs(trailingSilencePrevious) /
 				                             (Math.Abs(trailingSilencePrevious) +
 				                              Math.Abs(leadingSilenceCurrent));
@@ -1595,26 +1595,24 @@ namespace HearThis.Publishing
 				var takeOffEndPrevious = takeOffAll * ratioPreviousToCurrent;
 				var takeOffBeginCurrent = takeOffAll * ratioCurrentToPrevious;
 
-				// Remove blank space from end of previous clip. ffmpeg's -acodec copy trim
-				// (inside RemoveEndingBlankSpace) rounds to whole demuxer packets, so the
-				// amount actually removed is not always exactly the requested takeOffEndPrevious
-				// -- measure the real duration change instead of trusting the request, so
-				// callers that rely on this return value (verse-index timing) don't drift.
+				// Remove excess pause from end of previous clip. RemoveTrailingSilence operates on
+				// whole samples, so we measure the real duration change instead of trusting the
+				// request, so callers can rely on this return value.
 				var actualPreviousAdjustment = AdjustAudioFileWithRollback(previousFilePath,
 					(tempPath, destPath) =>
 					{
 						var originalDuration = GetWavDurationInSeconds(tempPath);
-						RemoveEndingBlankSpace(tempPath, destPath, takeOffEndPrevious, progress);
+						RemoveTrailingSilence(tempPath, destPath, takeOffEndPrevious);
 						return GetWavDurationInSeconds(destPath) - originalDuration;
 					});
 
-				// Remove blank space from start of current clip; same actual-vs-requested
+				// Remove excess pause from start of current clip; same actual-vs-requested
 				// consideration as above.
 				var actualCurrentAdjustment = AdjustAudioFileWithRollback(currentFilePath,
 					(tempPath, destPath) =>
 					{
 						var originalDuration = GetWavDurationInSeconds(tempPath);
-						RemoveBeginningBlankSpace(tempPath, destPath, takeOffBeginCurrent, progress);
+						RemoveLeadingSilence(tempPath, destPath, takeOffBeginCurrent);
 						return GetWavDurationInSeconds(destPath) - originalDuration;
 					});
 
@@ -1626,8 +1624,12 @@ namespace HearThis.Publishing
 
 		private static double GetWavDurationInSeconds(string wavPath)
 		{
+			// This calculation is more precise than WaveFileReader.TotalTime, which loses sub-
+			// millisecond precision. (Trim/pad amounts can differ from the request by a small
+			// fraction of a sample). Note that AverageBytesPerSecond is exact for uncompressed
+			// PCM, which is all HearThis ever produces or reads.
 			using (var reader = new WaveFileReader(wavPath))
-				return reader.TotalTime.TotalSeconds;
+				return (double)reader.Length / reader.WaveFormat.AverageBytesPerSecond;
 		}
 
 		/// <summary>
@@ -1642,39 +1644,37 @@ namespace HearThis.Publishing
 		internal static double ConstrainOuterEdge(string wavPath, bool isLeading, double min, double max,
 			IProgress progress)
 		{
-			var amountOfSpace = isLeading
+			var existingPause = isLeading
 				? GetDurationOfLeadingSilence(wavPath, progress)
 				: GetDurationOfTrailingSilence(wavPath, progress);
 
-			if (amountOfSpace < min)
+			if (existingPause < min)
 			{
-				var diff = min - amountOfSpace;
+				var diff = min - existingPause;
 				AdjustAudioFileWithRollback(wavPath, (tempPath, destPath) =>
 				{
 					if (isLeading)
-						AddBlankSpace(tempPath, destPath, diff, 0, progress);
+						AddSilence(tempPath, destPath, diff, 0);
 					else
-						AddBlankSpace(tempPath, destPath, 0, diff, progress);
+						AddSilence(tempPath, destPath, 0, diff);
 					return diff;
 				});
 				return diff;
 			}
 
-			if (amountOfSpace > max)
+			if (existingPause > max)
 			{
-				var diff = amountOfSpace - max;
-				// ffmpeg's -acodec copy trim rounds to whole demuxer packets, so the amount
-				// actually removed is not always exactly the requested diff -- measure the real
-				// duration change instead of trusting the request (same reasoning as
-				// ConstrainBoundary's remove branch), so callers relying on this return value
-				// (verse-index timing) don't drift.
+				var diff = existingPause - max;
+				// RemoveLeadingSilence and RemoveTrailingSilence operate on whole samples,
+				// so we measure the real duration change instead of trusting the
+				// request, so callers can rely on this return value.
 				return AdjustAudioFileWithRollback(wavPath, (tempPath, destPath) =>
 				{
 					var originalDuration = GetWavDurationInSeconds(tempPath);
 					if (isLeading)
-						RemoveBeginningBlankSpace(tempPath, destPath, diff, progress);
+						RemoveLeadingSilence(tempPath, destPath, diff);
 					else
-						RemoveEndingBlankSpace(tempPath, destPath, diff, progress);
+						RemoveTrailingSilence(tempPath, destPath, diff);
 					return GetWavDurationInSeconds(destPath) - originalDuration;
 				});
 			}
@@ -1729,89 +1729,119 @@ namespace HearThis.Publishing
 			RunCommandLine(progress, FFmpegExePath, arguments, timeoutInSeconds);
 		}
 
-		public static void RemoveBeginningBlankSpace(string sourcePath, string destPath,
-			double time, IProgress progress, int timeoutInSeconds = 600)
+		/// <summary>
+		/// Writes <paramref name="sourcePath"/>'s audio to <paramref name="destPath"/> with
+		/// <paramref name="time"/> seconds of PCM data removed from the start, trimmed at exact
+		/// sample precision and never more than requested -- this is what lets callers trim
+		/// right up to a measured silence boundary without any risk of cutting into the audio
+		/// beyond it. Only reads <paramref name="sourcePath"/>, so a failure partway through
+		/// writing <paramref name="destPath"/> can never corrupt or lose the source audio, but
+		/// it can leave <paramref name="destPath"/> itself partially written; a caller that
+		/// needs <paramref name="destPath"/> left untouched on failure, such as when writing
+		/// over an existing file, must restore it itself (see
+		/// <see cref="AdjustAudioFileWithRollback"/> for the pattern used elsewhere in this
+		/// class).
+		/// </summary>
+		public static void RemoveLeadingSilence(string sourcePath, string destPath, double time)
 		{
-			var arguments = BuildRemoveBeginningBlankSpaceArguments(sourcePath, destPath, time);
-			RunCommandLine(progress, FFmpegExePath, arguments, timeoutInSeconds);
+			TrimPcm(sourcePath, destPath, time, 0);
 		}
 
-		internal static string BuildRemoveBeginningBlankSpaceArguments(string sourcePath,
-			string destPath, double time)
+		/// <summary>
+		/// As <see cref="RemoveLeadingSilence"/>, but removes <paramref name="time"/>
+		/// seconds of PCM data from the end instead of the start.
+		/// </summary>
+		public static void RemoveTrailingSilence(string sourcePath, string destPath, double time)
 		{
-			// "0.######" (fixed-point, up to 6 decimal places), not the default "G" format:
-			// default double formatting switches to exponential notation (e.g. "1E-07") for
-			// very small magnitudes, which ffmpeg's -ss argument does not accept.
-			return $@"-i ""{sourcePath}"" -ss {time.ToString("0.######", CultureInfo.InvariantCulture)} -acodec copy ""{destPath}""";
+			TrimPcm(sourcePath, destPath, 0, time);
 		}
 
-		public static void RemoveEndingBlankSpace(string sourcePath, string destPath,
-			double time, IProgress progress, int timeoutInSeconds = 600)
+		/// <summary>
+		/// Copies <paramref name="sourcePath"/>'s PCM audio to <paramref name="destPath"/>,
+		/// dropping <paramref name="secondsFromStart"/> seconds from the beginning and
+		/// <paramref name="secondsFromEnd"/> seconds from the end. Both amounts are converted to
+		/// whole sample frames independently (so a caller that only wants to trim one edge can
+		/// pass 0 for the other without it affecting the other edge's rounding), and always
+		/// rounded down: a boundary that falls between two samples leaves the audio on both
+		/// sides intact rather than risking removal of a sample beyond what was requested.
+		/// </summary>
+		private static void TrimPcm(string sourcePath, string destPath, double secondsFromStart,
+			double secondsFromEnd)
 		{
-			// sourcePath holds the only existing copy of the audio when this is called.
-			// Keep a backup until destPath holds the finished result, so a failure partway
-			// through this reverse/trim/reverse dance can't leave destPath missing.
-			var backupPath = ChangeExtension(destPath, kBackupFileExtension);
-			RobustFile.Copy(sourcePath, backupPath, true);
-			try
+			using (var reader = new WaveFileReader(sourcePath))
 			{
-				// move current wav file
-				File.Move(sourcePath, destPath);
-				File.Delete(sourcePath);
+				var format = reader.WaveFormat;
+				var blockAlign = format.BlockAlign;
+				var totalLength = reader.Length;
 
-				// reverse the clip
-				ReverseClip(destPath, sourcePath, progress);
-				File.Delete(destPath);
+				var startPosition = Math.Max(0, Math.Min(totalLength,
+					(long)Math.Floor(secondsFromStart * format.SampleRate) * blockAlign));
+				var endPosition = Math.Max(startPosition, Math.Min(totalLength,
+					totalLength - (long)Math.Floor(secondsFromEnd * format.SampleRate) * blockAlign));
 
-				// remove blank space
-				RemoveBeginningBlankSpace(sourcePath, destPath, time, progress);
-				File.Delete(sourcePath);
-
-				// reverse the clip back
-				ReverseClip(destPath, sourcePath, progress);
-				File.Delete(destPath);
-
-				// move wav file back
-				File.Move(sourcePath, destPath);
-
-				// delete temp file
-				File.Delete(sourcePath);
-
-				// Success: the backup is no longer needed.
-				RobustFile.Delete(backupPath);
+				reader.Position = startPosition;
+				using (var writer = new WaveFileWriter(destPath, format))
+				{
+					var buffer = new byte[blockAlign * 4096];
+					var remaining = endPosition - startPosition;
+					while (remaining > 0)
+					{
+						var read = reader.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+						if (read <= 0)
+							break;
+						writer.Write(buffer, 0, read);
+						remaining -= read;
+					}
+				}
 			}
-			catch
+		}
+
+		/// <summary>
+		/// Writes <paramref name="sourcePath"/>'s audio to <paramref name="destPath"/> with
+		/// <paramref name="beginPause"/>/<paramref name="endPause"/> seconds of padding added
+		/// before/after it, generated in the source's own format.
+		/// </summary>
+		public static void AddSilence(string sourcePath, string destPath, double beginPause,
+			double endPause)
+		{
+			using (var reader = new WaveFileReader(sourcePath))
 			{
-				// Restore destPath from the backup before deleting it -- if the restore
-				// itself throws, the backup must survive as the only remaining intact
-				// copy of the original audio.
-				RobustFile.Copy(backupPath, destPath, true);
-				RobustFile.Delete(backupPath);
-				throw;
+				var format = reader.WaveFormat;
+				using (var writer = new WaveFileWriter(destPath, format))
+				{
+					WritePadding(writer, format, beginPause);
+					reader.CopyTo(writer);
+					WritePadding(writer, format, endPause);
+				}
 			}
 		}
 
-		public static void AddBlankSpace(string sourcePath, string destPath, double beginSpace,
-			double endSpace, IProgress progress, int timeoutInSeconds = 600)
+		/// <summary>
+		/// Writes <paramref name="seconds"/> worth of padding to <paramref name="writer"/> in
+		/// <paramref name="format"/>.
+		/// </summary>
+		/// <remarks>
+		/// ENHANCE: The pause padding is currently plain digital silence. Consider changing to a
+		/// loop of sampled room tone.
+		/// </remarks>
+		private static void WritePadding(WaveFileWriter writer, WaveFormat format, double seconds)
 		{
-			var arguments = BuildAddBlankSpaceArguments(sourcePath, destPath, beginSpace, endSpace);
-			RunCommandLine(progress, FFmpegExePath, arguments, timeoutInSeconds);
-		}
-
-		internal static string BuildAddBlankSpaceArguments(string sourcePath, string destPath,
-			double beginSpace, double endSpace)
-		{
-			// "0.######", not the default "G" format, for the same reason as
-			// BuildRemoveBeginningBlankSpaceArguments's -ss argument above.
-			var beginSpaceArg = beginSpace.ToString("0.######", CultureInfo.InvariantCulture);
-			var endSpaceArg = endSpace.ToString("0.######", CultureInfo.InvariantCulture);
-			return $"-i \"{sourcePath}\" -filter_complex \"anullsrc=r=48000:cl=stereo:d={beginSpaceArg}[start]; anullsrc=r=48000:cl=stereo:d={endSpaceArg}[end]; [start][0:a][end]concat=n=3:v=0:a=1[out]\" -map \"[out]\" \"{destPath}\"";
+			var frameCount = (long)Math.Round(seconds * format.SampleRate);
+			var silence = new byte[format.BlockAlign * 4096];
+			var remaining = frameCount * format.BlockAlign;
+			while (remaining > 0)
+			{
+				var chunk = (int)Math.Min(silence.Length, remaining);
+				writer.Write(silence, 0, chunk);
+				remaining -= chunk;
+			}
 		}
 
 		private const string kSilenceDetectFilter = "silencedetect=noise=-35dB:d=0.05";
 
-		// silencedetect reports every silence in the stream, not just leading silence, so
-		// only a silence starting within this many seconds of the beginning counts as leading.
+		// The `silencedetect` filter reports every silence in the stream, not just leading
+		// silence, so only a silence starting within this many seconds of the beginning counts as
+		// leading.
 		private const double kMaxStartOfLeadingSilence = 0.1;
 
 		public static double GetDurationOfLeadingSilence(string sourcePath,
@@ -1819,7 +1849,7 @@ namespace HearThis.Publishing
 		{
 			var arguments = $@"-i ""{sourcePath}"" -af {kSilenceDetectFilter} -f null -";
 			var result = RunCommandLine(progress, FFmpegExePath, arguments, timeoutInSeconds);
-			// ffmpeg logs the silencedetect results to stderr.
+			// ffmpeg logs the `silencedetect` results to stderr.
 			return ParseDurationOfLeadingSilence(result.StandardError + result.StandardOutput);
 		}
 
@@ -1827,7 +1857,7 @@ namespace HearThis.Publishing
 			IProgress progress, int timeoutInSeconds = 600)
 		{
 			// Reversing the audio turns trailing silence into leading silence. (Trailing
-			// silence cannot be detected directly because silencedetect reports a
+			// silence cannot be detected directly because `silencedetect` reports a
 			// silence_duration only when the silence ends before the stream does.)
 			var arguments = $@"-i ""{sourcePath}"" -af areverse,{kSilenceDetectFilter} -f null -";
 			var result = RunCommandLine(progress, FFmpegExePath, arguments, timeoutInSeconds);
@@ -1835,7 +1865,7 @@ namespace HearThis.Publishing
 		}
 
 		/// <summary>
-		/// Parses ffmpeg silencedetect output, which reports silences with lines like
+		/// Parses ffmpeg `silencedetect` output, which reports silences with lines like
 		/// <c>[silencedetect @ 000001c8] silence_start: 0</c> followed by
 		/// <c>[silencedetect @ 000001c8] silence_end: 1.00002 | silence_duration: 1.00002</c>,
 		/// and returns the duration of the silence at the start of the audio (0 if the
@@ -1851,13 +1881,6 @@ namespace HearThis.Publishing
 			if (start > kMaxStartOfLeadingSilence)
 				return 0;
 			return double.Parse(match.Groups["duration"].Value, CultureInfo.InvariantCulture);
-		}
-
-		private static void ReverseClip(string sourcePath, string destPath, IProgress progress,
-			int timeoutInSeconds = 600)
-		{
-			var arguments = $@"-i ""{sourcePath}"" -af areverse ""{destPath}""";
-			RunCommandLine(progress, FFmpegExePath, arguments, timeoutInSeconds);
 		}
 
 		private static void FixChannelSampleRate(string sourcePath, string destPath, int channel,
