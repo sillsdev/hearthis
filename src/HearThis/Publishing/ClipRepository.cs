@@ -978,17 +978,19 @@ namespace HearThis.Publishing
 
 					for (int i = 1; i < preparedChapters.Count; i++)
 					{
-						var (_, currentAdjustment) = ConstrainBoundary(preparedChapters[i - 1].WavPath, preparedChapters[i].WavPath,
-							publishingModel.ChapterPause, progress);
-						// The later chapter's leading edge is what moved; a trailing-edge
-						// adjustment only changes the gap after a chapter's last verse, so it
-						// never shifts any verse timestamp within that chapter.
+						var (previousAdjustment, currentAdjustment) = ConstrainBoundary(preparedChapters[i - 1].WavPath,
+							preparedChapters[i].WavPath, publishingModel.ChapterPause, progress);
+						// Each adjustment is recorded against the chapter whose own edge actually
+						// moved, so the exported verse-index timing for both chapters reflects
+						// the chapter audio as it now exists.
+						preparedChapters[i - 1].TrailingOffsetSeconds = previousAdjustment;
 						preparedChapters[i].LeadingOffsetSeconds = currentAdjustment;
 					}
 
 					preparedChapters[0].LeadingOffsetSeconds = ConstrainOuterEdge(preparedChapters[0].WavPath, true,
 						publishingModel.ChapterPause.Min, publishingModel.ChapterPause.Max, progress);
-					ConstrainOuterEdge(preparedChapters[preparedChapters.Count - 1].WavPath, false,
+					preparedChapters[preparedChapters.Count - 1].TrailingOffsetSeconds = ConstrainOuterEdge(
+						preparedChapters[preparedChapters.Count - 1].WavPath, false,
 						publishingModel.ChapterPause.Min, publishingModel.ChapterPause.Max, progress);
 				}
 				catch (Exception e)
@@ -1014,7 +1016,8 @@ namespace HearThis.Publishing
 				try
 				{
 					PublishVerseIndexFiles(publishRoot, bookName, preparedChapter.ChapterNumber, preparedChapter.ClipFiles,
-						publishingModel, progress, preparedChapter.LeadingOffsetSeconds, preparedChapter.ClipDurationAdjustments);
+						publishingModel, progress, preparedChapter.LeadingOffsetSeconds, preparedChapter.ClipDurationAdjustments,
+						preparedChapter.TrailingOffsetSeconds);
 					publishingModel.PublishingMethod.FinalizeChapterAudio(publishRoot, bookName,
 						preparedChapter.ChapterNumber, preparedChapter.WavPath, progress, publishingModel);
 				}
@@ -1078,6 +1081,17 @@ namespace HearThis.Publishing
 			/// timing (see GetVerseIndexFileContents).
 			/// </summary>
 			public double LeadingOffsetSeconds { get; set; }
+
+			/// <summary>
+			/// The net adjustment (seconds) applied to this chapter's own trailing edge during
+			/// Pass 2 (ConstrainOuterEdge for a book's last chapter, or ConstrainBoundary's
+			/// previousAdjustment for an interior chapter boundary). Zero when chapter pause is
+			/// off. Set after construction, once Pass 2 has run. Unlike LeadingOffsetSeconds,
+			/// this only ever affects the chapter's last verse-index entry, since nothing in the
+			/// chapter comes after it. Used to correct verse-index timing (see
+			/// GetVerseIndexFileContents).
+			/// </summary>
+			public double TrailingOffsetSeconds { get; set; }
 
 			public PreparedChapter(int chapterNumber, string[] clipFiles, string wavPath,
 				IReadOnlyList<double> clipDurationAdjustments)
@@ -1914,10 +1928,13 @@ namespace HearThis.Publishing
 		/// <param name="clipDurationAdjustments">The net adjustment applied to each clip's
 		/// effective duration by clip/paragraph/section pause normalization, in the same order
 		/// as <paramref name="verseFiles"/>; null if none was applied</param>
+		/// <param name="trailingOffsetSeconds">The chapter's own trailing-edge pause adjustment
+		/// (seconds, positive = added, negative = removed); 0 if chapter pause is off. Only
+		/// affects the last verse-index entry.</param>
 		public static void PublishVerseIndexFiles(string rootPath, string bookName,
 			int chapterNumber, string[] verseFiles, PublishingModel publishingModel,
 			IProgress progress, double leadingOffsetSeconds = 0,
-			IReadOnlyList<double> clipDurationAdjustments = null)
+			IReadOnlyList<double> clipDurationAdjustments = null, double trailingOffsetSeconds = 0)
 		{
 			// get the output path
 			var outputPath = ChangeExtension(
@@ -1936,7 +1953,8 @@ namespace HearThis.Publishing
 			if (publishingModel.VerseIndexFormat != PublishingModel.VerseIndexFormatType.None)
 			{
 				string contents = GetVerseIndexFileContents(bookName, chapterNumber, verseFiles,
-					publishingModel, outputPath, leadingOffsetSeconds, clipDurationAdjustments);
+					publishingModel, outputPath, leadingOffsetSeconds, clipDurationAdjustments,
+					trailingOffsetSeconds);
 
 				if (contents == null)
 					return;
@@ -1963,22 +1981,29 @@ namespace HearThis.Publishing
 		/// <param name="clipDurationAdjustments">The net adjustment applied to each clip's
 		/// effective duration by clip/paragraph/section pause normalization, in the same order
 		/// as <paramref name="verseFiles"/>; null if none was applied</param>
+		/// <param name="trailingOffsetSeconds">The chapter's own trailing-edge pause adjustment
+		/// (seconds, positive = added, negative = removed); 0 if chapter pause is off. Only
+		/// affects the last verse-index entry.</param>
 		/// <returns>The verse-index file contents, or null if there's nothing to publish for
 		/// this chapter (e.g. verse-level labels for the introduction)</returns>
 		internal static string GetVerseIndexFileContents(string bookName, int chapterNumber,
 			string[] verseFiles, PublishingModel publishingModel, string outputPath,
-			double leadingOffsetSeconds = 0, IReadOnlyList<double> clipDurationAdjustments = null)
+			double leadingOffsetSeconds = 0, IReadOnlyList<double> clipDurationAdjustments = null,
+			double trailingOffsetSeconds = 0)
 		{
 			switch (publishingModel.VerseIndexFormat)
 			{
 				case PublishingModel.VerseIndexFormatType.AudacityLabelFileVerseLevel:
 					return chapterNumber == 0 ? null :
 						GetAudacityLabelFileContents(verseFiles, publishingModel.PublishingInfo, bookName, chapterNumber, false,
-							leadingOffsetSeconds, clipDurationAdjustments);
+							leadingOffsetSeconds, clipDurationAdjustments, trailingOffsetSeconds);
 				case PublishingModel.VerseIndexFormatType.AudacityLabelFilePhraseLevel:
 					return GetAudacityLabelFileContents(verseFiles, publishingModel.PublishingInfo, bookName, chapterNumber, true,
-						leadingOffsetSeconds, clipDurationAdjustments);
+						leadingOffsetSeconds, clipDurationAdjustments, trailingOffsetSeconds);
 				case PublishingModel.VerseIndexFormatType.CueSheet:
+					// A cue sheet's INDEX lines only mark where each track starts; the last
+					// track has no length of its own to record, so trailingOffsetSeconds
+					// (which only ever affects the chapter's last entry) has nothing to apply to.
 					return GetCueSheetContents(verseFiles, publishingModel.PublishingInfo, bookName, chapterNumber, outputPath,
 						leadingOffsetSeconds, clipDurationAdjustments);
 				default:
@@ -2043,13 +2068,16 @@ namespace HearThis.Publishing
 		/// <param name="clipDurationAdjustments">The net adjustment applied to each clip's
 		/// effective duration by clip/paragraph/section pause normalization, in the same order
 		/// as <paramref name="verseFiles"/>; null if none was applied</param>
+		/// <param name="trailingOffsetSeconds">The chapter's own trailing-edge pause adjustment
+		/// (seconds, positive = added, negative = removed); 0 if chapter pause is off. Only
+		/// affects the last label's end time.</param>
 		/// <returns>The Audacity label file's contents</returns>
 		internal static string GetAudacityLabelFileContents(string[] verseFiles, IPublishingInfo infoProvider,
 			string bookName, int chapterNumber, bool phraseLevel, double leadingOffsetSeconds = 0,
-			IReadOnlyList<double> clipDurationAdjustments = null)
+			IReadOnlyList<double> clipDurationAdjustments = null, double trailingOffsetSeconds = 0)
 		{
 			var audacityLabelFileBuilder = new AudacityLabelFileBuilder(verseFiles, infoProvider, bookName, chapterNumber,
-				phraseLevel, leadingOffsetSeconds, clipDurationAdjustments);
+				phraseLevel, leadingOffsetSeconds, clipDurationAdjustments, trailingOffsetSeconds);
 			return audacityLabelFileBuilder.ToString();
 		}
 
@@ -2063,6 +2091,7 @@ namespace HearThis.Publishing
 			private readonly bool phraseLevel;
 			private readonly double leadingOffsetSeconds;
 			private readonly IReadOnlyList<double> clipDurationAdjustments;
+			private readonly double trailingOffsetSeconds;
 			private readonly StringBuilder bldr = new StringBuilder();
 			private readonly Dictionary<string, int> headingCounters = new Dictionary<string, int>();
 
@@ -2076,7 +2105,7 @@ namespace HearThis.Publishing
 
 			public AudacityLabelFileBuilder(string[] verseFiles, IPublishingInfo infoProvider,
 				string bookName, int chapterNumber, bool phraseLevel, double leadingOffsetSeconds = 0,
-				IReadOnlyList<double> clipDurationAdjustments = null)
+				IReadOnlyList<double> clipDurationAdjustments = null, double trailingOffsetSeconds = 0)
 			{
 				this.verseFiles = verseFiles;
 				this.infoProvider = infoProvider;
@@ -2085,6 +2114,7 @@ namespace HearThis.Publishing
 				this.phraseLevel = phraseLevel;
 				this.leadingOffsetSeconds = leadingOffsetSeconds;
 				this.clipDurationAdjustments = clipDurationAdjustments;
+				this.trailingOffsetSeconds = trailingOffsetSeconds;
 			}
 
 			public override string ToString()
@@ -2100,6 +2130,10 @@ namespace HearThis.Publishing
 					using (var b = new WaveFileReader(verseFiles[i]))
 					{
 						clipLength = b.TotalTime.TotalSeconds + (clipDurationAdjustments?[i] ?? 0);
+						// The chapter's own trailing-edge adjustment only ever applies to its
+						// last block, since nothing in the chapter comes after it.
+						if (i == verseFiles.Length - 1)
+							clipLength += trailingOffsetSeconds;
 						//update the endTime for the verse
 						endTime += clipLength;
 					}
