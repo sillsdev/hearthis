@@ -126,6 +126,44 @@ namespace HearThisTests
 		}
 
 		[Test]
+		public void GetDurationOfLeadingSilence_ClipStartsWithBriefBlipBeforeLongSilence_ReturnsDurationOfThatSilence()
+		{
+			// A brief (15ms) sound at the very start -- the sort of mechanical/incidental noise a
+			// mic can pick up right as recording starts -- must still be tolerated as part of the
+			// clip's leading silence, so the whole thing (blip included) remains eligible for
+			// trimming down to a pause's maximum.
+			using (var wavFile = TempFile.WithExtension(".wav"))
+			{
+				ClipRepositoryTests.WriteWavFile(wavFile.Path, (0.015, false), (1.0, true), (0.5, false));
+
+				var duration = ClipRepository.GetDurationOfLeadingSilence(wavFile.Path,
+					new StringBuilderProgress());
+
+				Assert.That(duration, Is.EqualTo(1.0).Within(kToleranceInSeconds));
+			}
+		}
+
+		[Test]
+		public void GetDurationOfLeadingSilence_ClipStartsWithLongerBlipBeforeLongSilence_ReturnsZero()
+		{
+			// An 80ms sound before a long silence is long enough that it could plausibly be real,
+			// deliberate speech rather than an incidental noise, so it must not be swallowed into
+			// the leading silence -- doing so would let a later trim delete it along with the
+			// silence that follows it.
+			using (var wavFile = TempFile.WithExtension(".wav"))
+			{
+				ClipRepositoryTests.WriteWavFile(wavFile.Path, (0.08, false), (1.0, true), (0.5, false));
+
+				var duration = ClipRepository.GetDurationOfLeadingSilence(wavFile.Path,
+					new StringBuilderProgress());
+
+				Assert.That(duration, Is.EqualTo(0),
+					"A clip starting with content long enough to plausibly be real speech must " +
+					"not be reported as leading silence");
+			}
+		}
+
+		[Test]
 		public void GetDurationOfTrailingSilence_SourcePathContainsSpaces_ReturnsDurationOfTrailingSilence()
 		{
 			using (var folder = new TempFolderWithSpaces())
@@ -156,6 +194,28 @@ namespace HearThisTests
 		{
 			var output = "[silencedetect @ 000001c8] silence_start: 0.75\r\n" +
 				"[silencedetect @ 000001c8] silence_end: 1.25 | silence_duration: 0.5\r\n";
+
+			Assert.That(ClipRepository.ParseDurationOfLeadingSilence(output), Is.EqualTo(0));
+		}
+
+		[Test]
+		public void ParseDurationOfLeadingSilence_SilenceStartsWithinBlipTolerance_ReturnsReportedDuration()
+		{
+			var output = "[silencedetect @ 000001c8] silence_start: 0.02\r\n" +
+				"[silencedetect @ 000001c8] silence_end: 1.02 | silence_duration: 1\r\n";
+
+			Assert.That(ClipRepository.ParseDurationOfLeadingSilence(output),
+				Is.EqualTo(1).Within(0.000001));
+		}
+
+		[Test]
+		public void ParseDurationOfLeadingSilence_SilenceStartsJustPastBlipTolerance_ReturnsZero()
+		{
+			// Matches a real-world report: 80ms of speech, then a second of silence. FFmpeg
+			// reports silence_start: 0.08, which must not be close enough to the file's edge to
+			// count as leading silence.
+			var output = "[silencedetect @ 000001c8] silence_start: 0.08\r\n" +
+				"[silencedetect @ 000001c8] silence_end: 1.08 | silence_duration: 1\r\n";
 
 			Assert.That(ClipRepository.ParseDurationOfLeadingSilence(output), Is.EqualTo(0));
 		}

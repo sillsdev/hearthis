@@ -1854,9 +1854,14 @@ namespace HearThis.Publishing
 		private const string kSilenceDetectFilter = "silencedetect=noise=-35dB:d=0.05";
 
 		// The `silencedetect` filter reports every silence in the stream, not just leading
-		// silence, so only a silence starting within this many seconds of the beginning counts as
-		// leading.
-		private const double kMaxStartOfLeadingSilence = 0.1;
+		// silence, so only a silence starting within this many seconds of the beginning counts
+		// as leading. This must stay well short of real speech -- even the shortest deliberate
+		// spoken syllable runs tens of milliseconds longer than this -- because anything within
+		// the window gets discarded along with the silence when a clip's edge is trimmed down to
+		// a pause's maximum. It exists only to tolerate a brief mechanical or incidental noise
+		// right at the start of a recording (e.g. a button click or key press picked up by the
+		// mic), not to allow for real content.
+		private const double kMaxStartOfLeadingSilence = 0.03;
 
 		public static double GetDurationOfLeadingSilence(string sourcePath,
 			IProgress progress, int timeoutInSeconds = 600)
