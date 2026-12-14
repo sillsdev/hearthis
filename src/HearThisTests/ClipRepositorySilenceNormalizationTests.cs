@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using HearThis.Properties;
 using HearThis.Publishing;
 using L10NSharp;
 using NAudio.Wave;
@@ -178,6 +179,108 @@ namespace HearThisTests
 				Assert.That(wavPath, Does.Exist, "Source clip must survive the measurement");
 			}
 		}
+
+		// The three silence-related settings are application-scoped, so the generated properties
+		// have no setter; these tests go through the indexer instead.
+		#region Settings-backed silence-detection thresholds (sanity bounds)
+		[Test]
+		public void MaxStartOfLeadingSilence_SettingAboveSaneUpperBound_ClampsToUpperBound()
+		{
+			// A hand-edited settings file has no UI validation -- an absurdly large value must
+			// not be allowed to turn into "treat anything as leading silence, no matter how long."
+			var original = Settings.Default.MaxLeadingSilenceBlipSeconds;
+			try
+			{
+				Settings.Default["MaxLeadingSilenceBlipSeconds"] = 5.0;
+
+				Assert.That(ClipRepository.MaxStartOfLeadingSilence, Is.EqualTo(0.2));
+			}
+			finally
+			{
+				Settings.Default["MaxLeadingSilenceBlipSeconds"] = original;
+			}
+		}
+
+		[Test]
+		public void MaxStartOfLeadingSilence_SettingBelowSaneLowerBound_ClampsToLowerBound()
+		{
+			var original = Settings.Default.MaxLeadingSilenceBlipSeconds;
+			try
+			{
+				Settings.Default["MaxLeadingSilenceBlipSeconds"] = -1.0;
+
+				Assert.That(ClipRepository.MaxStartOfLeadingSilence, Is.EqualTo(0));
+			}
+			finally
+			{
+				Settings.Default["MaxLeadingSilenceBlipSeconds"] = original;
+			}
+		}
+
+		[Test]
+		public void SilenceDetectFilter_NoiseFloorBelowSaneLowerBound_ClampsToLowerBound()
+		{
+			var original = Settings.Default.SilenceDetectionNoiseFloorDb;
+			try
+			{
+				Settings.Default["SilenceDetectionNoiseFloorDb"] = -200.0;
+
+				Assert.That(ClipRepository.SilenceDetectFilter, Does.Contain("noise=-70dB"));
+			}
+			finally
+			{
+				Settings.Default["SilenceDetectionNoiseFloorDb"] = original;
+			}
+		}
+
+		[Test]
+		public void SilenceDetectFilter_NoiseFloorAboveSaneUpperBound_ClampsToUpperBound()
+		{
+			var original = Settings.Default.SilenceDetectionNoiseFloorDb;
+			try
+			{
+				Settings.Default["SilenceDetectionNoiseFloorDb"] = 0.0;
+
+				Assert.That(ClipRepository.SilenceDetectFilter, Does.Contain("noise=-15dB"));
+			}
+			finally
+			{
+				Settings.Default["SilenceDetectionNoiseFloorDb"] = original;
+			}
+		}
+
+		[Test]
+		public void SilenceDetectFilter_MinDurationAboveSaneUpperBound_ClampsToUpperBound()
+		{
+			var original = Settings.Default.SilenceDetectionMinDurationSeconds;
+			try
+			{
+				Settings.Default["SilenceDetectionMinDurationSeconds"] = 100.0;
+
+				Assert.That(ClipRepository.SilenceDetectFilter, Does.Contain("d=2"));
+			}
+			finally
+			{
+				Settings.Default["SilenceDetectionMinDurationSeconds"] = original;
+			}
+		}
+
+		[Test]
+		public void SilenceDetectFilter_MinDurationBelowSaneLowerBound_ClampsToLowerBound()
+		{
+			var original = Settings.Default.SilenceDetectionMinDurationSeconds;
+			try
+			{
+				Settings.Default["SilenceDetectionMinDurationSeconds"] = 0.0;
+
+				Assert.That(ClipRepository.SilenceDetectFilter, Does.Contain("d=0.01"));
+			}
+			finally
+			{
+				Settings.Default["SilenceDetectionMinDurationSeconds"] = original;
+			}
+		}
+		#endregion
 
 		[Test]
 		public void ParseDurationOfLeadingSilence_SilenceStartsAtZero_ReturnsReportedDuration()

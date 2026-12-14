@@ -23,6 +23,7 @@ using SIL.IO;
 using SIL.Extensions;
 using SIL.Progress;
 using SIL.Reporting;
+using HearThis.Properties;
 using HearThis.Script;
 using NAudio.Wave;
 using static System.Int32;
@@ -1717,8 +1718,7 @@ namespace HearThis.Publishing
 			return retArray;
 		}
 
-		public static void ReduceNoise(string sourcePath, string destPath, IProgress progress,
-			int timeoutInSeconds = 600)
+		public static void ReduceNoise(string sourcePath, string destPath, IProgress progress)
 		{
 			// reduce noise command that does not use neural network
 			// var arguments = $"-i {sourcePath} -af lowpass=5000,highpass=200,afftdn=nf=-25 {destPath}";
@@ -1740,7 +1740,7 @@ namespace HearThis.Publishing
 			// speech by several dB. (arnndn itself processes at 48 kHz, so the output
 			// sample rate is 48000 regardless of the input rate.)
 			var arguments = $@"-i ""{sourcePath}"" -af ""arnndn=m={neuralFilterPathFFmpeg}"" ""{destPath}""";
-			RunCommandLine(progress, FFmpegExePath, arguments, timeoutInSeconds);
+			RunCommandLine(progress, FFmpegExePath, arguments);
 		}
 
 		/// <summary>
@@ -1851,7 +1851,36 @@ namespace HearThis.Publishing
 			}
 		}
 
-		private const string kSilenceDetectFilter = "silencedetect=noise=-35dB:d=0.05";
+		// There is intentionally no UI to let users change or override these settings, but they
+		// are implemented as settings (rather than constants) so they can still be adjusted in
+		// the field for testing and tuning if that becomes necessary. The sanity bounds applied
+		// below only need to rule out values that would be destructive or make ffmpeg error out
+		// -- they are deliberately wider than the shipped defaults, so field tuning away from
+		// those defaults remains possible.
+		// Normal recording practice keeps speech peaks below about -6 to -12 dBFS (headroom
+		// against clipping), so a noise floor any looser than -15dB risks classifying real
+		// speech, not just background noise, as silence -- exactly the kind of misclassification
+		// that can get real audio deleted during trimming.
+		private const double kMinSilenceDetectionNoiseFloorDb = -70;
+		private const double kMaxSilenceDetectionNoiseFloorDb = -15;
+		private const double kMinSilenceDetectionMinDurationSeconds = 0.01;
+		private const double kMaxSilenceDetectionMinDurationSeconds = 2.0;
+
+		internal static string SilenceDetectFilter
+		{
+			get
+			{
+				var noiseFloorDb = Clamp(Settings.Default.SilenceDetectionNoiseFloorDb,
+					kMinSilenceDetectionNoiseFloorDb, kMaxSilenceDetectionNoiseFloorDb);
+				var minDuration = Clamp(Settings.Default.SilenceDetectionMinDurationSeconds,
+					kMinSilenceDetectionMinDurationSeconds, kMaxSilenceDetectionMinDurationSeconds);
+				return $"silencedetect=noise={noiseFloorDb.ToString(CultureInfo.InvariantCulture)}dB:" +
+					$"d={minDuration.ToString("0.######", CultureInfo.InvariantCulture)}";
+			}
+		}
+
+		private const double kMinLeadingSilenceBlipSeconds = 0;
+		private const double kMaxLeadingSilenceBlipSeconds = 0.2;
 
 		// The `silencedetect` filter reports every silence in the stream, not just leading
 		// silence, so only a silence starting within this many seconds of the beginning counts
@@ -1861,25 +1890,28 @@ namespace HearThis.Publishing
 		// a pause's maximum. It exists only to tolerate a brief mechanical or incidental noise
 		// right at the start of a recording (e.g. a button click or key press picked up by the
 		// mic), not to allow for real content.
-		private const double kMaxStartOfLeadingSilence = 0.03;
+		internal static double MaxStartOfLeadingSilence =>
+			Clamp(Settings.Default.MaxLeadingSilenceBlipSeconds,
+				kMinLeadingSilenceBlipSeconds, kMaxLeadingSilenceBlipSeconds);
 
-		public static double GetDurationOfLeadingSilence(string sourcePath,
-			IProgress progress, int timeoutInSeconds = 600)
+		private static double Clamp(double value, double min, double max) =>
+			Math.Max(min, Math.Min(max, value));
+
+		public static double GetDurationOfLeadingSilence(string sourcePath, IProgress progress)
 		{
-			var arguments = $@"-i ""{sourcePath}"" -af {kSilenceDetectFilter} -f null -";
-			var result = RunCommandLine(progress, FFmpegExePath, arguments, timeoutInSeconds);
+			var arguments = $@"-i ""{sourcePath}"" -af {SilenceDetectFilter} -f null -";
+			var result = RunCommandLine(progress, FFmpegExePath, arguments);
 			// ffmpeg logs the `silencedetect` results to stderr.
 			return ParseDurationOfLeadingSilence(result.StandardError + result.StandardOutput);
 		}
 
-		public static double GetDurationOfTrailingSilence(string sourcePath,
-			IProgress progress, int timeoutInSeconds = 600)
+		public static double GetDurationOfTrailingSilence(string sourcePath, IProgress progress)
 		{
 			// Reversing the audio turns trailing silence into leading silence. (Trailing
 			// silence cannot be detected directly because `silencedetect` reports a
 			// silence_duration only when the silence ends before the stream does.)
-			var arguments = $@"-i ""{sourcePath}"" -af areverse,{kSilenceDetectFilter} -f null -";
-			var result = RunCommandLine(progress, FFmpegExePath, arguments, timeoutInSeconds);
+			var arguments = $@"-i ""{sourcePath}"" -af areverse,{SilenceDetectFilter} -f null -";
+			var result = RunCommandLine(progress, FFmpegExePath, arguments);
 			return ParseDurationOfLeadingSilence(result.StandardError + result.StandardOutput);
 		}
 
@@ -1897,24 +1929,39 @@ namespace HearThis.Publishing
 			if (!match.Success)
 				return 0;
 			var start = double.Parse(match.Groups["start"].Value, CultureInfo.InvariantCulture);
-			if (start > kMaxStartOfLeadingSilence)
+			if (start > MaxStartOfLeadingSilence)
 				return 0;
 			return double.Parse(match.Groups["duration"].Value, CultureInfo.InvariantCulture);
 		}
 
 		private static void FixChannelSampleRate(string sourcePath, string destPath, int channel,
-			int sampleRate, IProgress progress, int timeoutInSeconds = 600)
+			int sampleRate, IProgress progress)
 		{
 			var arguments = $@"-i ""{sourcePath}"" -ac {channel} -ar {sampleRate} ""{destPath}""";
-			RunCommandLine(progress, FFmpegExePath, arguments, timeoutInSeconds);
+			RunCommandLine(progress, FFmpegExePath, arguments);
 		}
 		#endregion
 
+		private const int kMinExternalProcessTimeoutSeconds = 10;
+		private const int kMaxExternalProcessTimeoutSeconds = 3600;
+
+		/// <summary>
+		/// A field-tunable timeout used for external-process calls that don't need a timeout of
+		/// their own. There is intentionally no UI to let users change this setting, but it is
+		/// adjustable in the field if a slow or unreliable machine ever needs a different
+		/// timeout, clamped to prevent a value that would clearly be perceived as a hang or fail
+		/// immediately.
+		/// </summary>
+		internal static int TimeoutInSeconds =>
+			(int)Clamp(Settings.Default.ExternalProcessTimeoutSeconds,
+				kMinExternalProcessTimeoutSeconds, kMaxExternalProcessTimeoutSeconds);
+
 		public static ExecutionResult RunCommandLine(IProgress progress, string exePath, string arguments,
-			int timeoutInSeconds = 600)
+			int? timeoutInSeconds = null)
 		{
 			progress.WriteVerbose(exePath + " " + arguments);
-			var result = CommandLineRunner.Run(exePath, arguments, null, timeoutInSeconds, progress);
+			var result = CommandLineRunner.Run(exePath, arguments, null,
+				timeoutInSeconds ?? TimeoutInSeconds, progress);
 			result.RaiseExceptionIfFailed("");
 			return result;
 		}

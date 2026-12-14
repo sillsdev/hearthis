@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using HearThis.Properties;
 using HearThis.Publishing;
 using HearThis.Script;
 using L10NSharp;
@@ -2943,6 +2944,69 @@ namespace HearThisTests
 			}
 		}
 		#endregion
+		#endregion
+
+		// ExternalProcessTimeoutSeconds is application-scoped (no UI, no per-user override), so
+		// the generated property has no setter; these tests go through the indexer instead.
+		#region TimeoutInSeconds (ExternalProcessTimeoutSeconds sanity bounds)
+		[Test]
+		public void TimeoutInSeconds_DefaultSetting_Returns600()
+		{
+			Assert.That(Settings.Default.ExternalProcessTimeoutSeconds, Is.EqualTo(600));
+			Assert.That(ClipRepository.TimeoutInSeconds, Is.EqualTo(600));
+		}
+
+		[Test]
+		public void TimeoutInSeconds_SettingWithinSaneRange_ReturnsSettingValue()
+		{
+			var original = Settings.Default.ExternalProcessTimeoutSeconds;
+			try
+			{
+				Settings.Default["ExternalProcessTimeoutSeconds"] = 60;
+
+				Assert.That(ClipRepository.TimeoutInSeconds, Is.EqualTo(60));
+			}
+			finally
+			{
+				Settings.Default["ExternalProcessTimeoutSeconds"] = original;
+			}
+		}
+
+		[Test]
+		public void TimeoutInSeconds_SettingAboveSaneUpperBound_ClampsToUpperBound()
+		{
+			// A hand-edited settings file has no UI validation -- an absurdly large value
+			// must not be allowed to make every external-process call wait nearly forever.
+			var original = Settings.Default.ExternalProcessTimeoutSeconds;
+			try
+			{
+				Settings.Default["ExternalProcessTimeoutSeconds"] = int.MaxValue;
+
+				Assert.That(ClipRepository.TimeoutInSeconds, Is.EqualTo(3600));
+			}
+			finally
+			{
+				Settings.Default["ExternalProcessTimeoutSeconds"] = original;
+			}
+		}
+
+		[Test]
+		public void TimeoutInSeconds_SettingBelowSaneLowerBound_ClampsToLowerBound()
+		{
+			// A tiny value must not be allowed to make every external-process call fail
+			// immediately on a slow machine.
+			var original = Settings.Default.ExternalProcessTimeoutSeconds;
+			try
+			{
+				Settings.Default["ExternalProcessTimeoutSeconds"] = 1;
+
+				Assert.That(ClipRepository.TimeoutInSeconds, Is.EqualTo(10));
+			}
+			finally
+			{
+				Settings.Default["ExternalProcessTimeoutSeconds"] = original;
+			}
+		}
 		#endregion
 
 		private static void CleanUpTestFolder(string chapterFolder, string testProject)

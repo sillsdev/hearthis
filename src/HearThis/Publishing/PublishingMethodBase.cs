@@ -168,7 +168,7 @@ namespace HearThis.Publishing
 				Directory.CreateDirectory(path);
 		}
 
-		public void ReduceNoise(string sourcePath, string destPath, IProgress progress, int timeoutInSeconds = 600)
+		public void ReduceNoise(string sourcePath, string destPath, IProgress progress)
 		{
 			progress.WriteMessage("   " + LocalizationManager.GetString("ReduceNoise.Progress", "Reducing Noise in Audio File", "Appears in progress indicator"));
 
@@ -183,14 +183,14 @@ namespace HearThis.Publishing
 		// mono) by several LU.
 		private const string kLoudnormTargetArgs = "I=-16:LRA=7:TP=-1:dual_mono=true";
 
-		protected void StandardNormalizeVolume(string sourcePath, string destPath, IProgress progress, int timeoutInSeconds = 600)
+		protected void StandardNormalizeVolume(string sourcePath, string destPath, IProgress progress)
 		{
 			progress.WriteMessage("   " + LocalizationManager.GetString("NormalizeVolumeStandard.Progress", "Normalizing Volume of Audio File to Industry Standard", "Appears in progress indicator"));
 
 			// Pass 1 (measure): analysis only, produces no output file. ffmpeg reports the
 			// actual measured loudness as a JSON block on stderr.
 			var measureResult = ClipRepository.RunCommandLine(progress, _pathToFFMPEG,
-				BuildLoudnormMeasureArguments(sourcePath), timeoutInSeconds);
+				BuildLoudnormMeasureArguments(sourcePath));
 			var measureOutput = measureResult.StandardError + measureResult.StandardOutput;
 
 			if (TryParseLoudnormStats(measureOutput, out var stats))
@@ -201,7 +201,7 @@ namespace HearThis.Publishing
 				// on the fly without ever seeing the whole file's statistics, and can be off
 				// by a full LU or more on real speech content.
 				ClipRepository.RunCommandLine(progress, _pathToFFMPEG,
-					BuildLoudnormApplyArguments(sourcePath, destPath, stats), timeoutInSeconds);
+					BuildLoudnormApplyArguments(sourcePath, destPath, stats));
 			}
 			else
 			{
@@ -210,7 +210,7 @@ namespace HearThis.Publishing
 				// to a single dynamic-mode pass rather than fail the whole chapter's publish
 				// over an unmeasurable edge case.
 				ClipRepository.RunCommandLine(progress, _pathToFFMPEG,
-					BuildLoudnormDynamicArguments(sourcePath, destPath), timeoutInSeconds);
+					BuildLoudnormDynamicArguments(sourcePath, destPath));
 			}
 		}
 
