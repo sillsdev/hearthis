@@ -925,8 +925,14 @@ namespace HearThis.Publishing
 			// FinalizeChapterAudio call.
 			var preparedChaptersFolder = PreparedChaptersFolder(projectName);
 			CreateDirectory(preparedChaptersFolder);
-			foreach (var file in GetFiles(preparedChaptersFolder))
-				RobustFile.Delete(file);
+
+			void CleanUpPreparedChaptersFolder()
+			{
+				foreach (var file in GetFiles(preparedChaptersFolder))
+					RobustFile.Delete(file);
+			}
+
+			CleanUpPreparedChaptersFolder();
 
 			var preparedChapters = new List<PreparedChapter>();
 
@@ -934,7 +940,15 @@ namespace HearThis.Publishing
 			foreach (var chapterNumber in chapters)
 			{
 				if (progress.CancelRequested)
+				{
+					// Intentionally checked only between chapters, not inside PrepareChapter, so a
+					// chapter whose publishing has started always finishes (unless there is an
+					// error) before cancellation takes effect. A deliberate cancellation gets
+					// cleaned since there is presumably no need to examine the temp files in
+					// order to do a forensics diagnosis of an error.
+					CleanUpPreparedChaptersFolder();
 					return;
+				}
 
 				PreparedChapter preparedChapter;
 				try
@@ -1012,7 +1026,10 @@ namespace HearThis.Publishing
 			foreach (var preparedChapter in preparedChapters)
 			{
 				if (progress.CancelRequested)
+				{
+					CleanUpPreparedChaptersFolder();
 					return;
+				}
 
 				try
 				{
@@ -1040,8 +1057,7 @@ namespace HearThis.Publishing
 					return;
 			}
 
-			foreach (var file in GetFiles(preparedChaptersFolder))
-				RobustFile.Delete(file);
+			CleanUpPreparedChaptersFolder();
 		}
 
 		private static string[] GetSoundFilesInFolder(string path) =>

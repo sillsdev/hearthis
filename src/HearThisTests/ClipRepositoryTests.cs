@@ -750,6 +750,104 @@ namespace HearThisTests
 			}
 		}
 
+		// Nothing inside a single chapter's processing re-checks CancelRequested once it has
+		// started, so setting it true as soon as the first progress message arrives still lets
+		// that chapter finish; it only stops the chapter (or pass) that comes after.
+		private class CancelAfterFirstProgressMessage : StringBuilderProgress
+		{
+			public override void WriteMessage(string message, params object[] args)
+			{
+				base.WriteMessage(message, args);
+				CancelRequested = true;
+			}
+		}
+
+		[Test]
+		public void PublishAllBooks_CancelledDuringChapterPreparation_CleansUpPreparedChaptersFolder()
+		{
+			var publishingInfoProvider = new DummyInfoProvider();
+			var projectName = publishingInfoProvider.Name;
+			var publishingModel = new PublishingModel(publishingInfoProvider)
+			{
+				AudioFormat = "megaVoice",
+				PublishOnlyCurrentBook = false,
+			};
+			var preparedChaptersFolder = ClipRepository.PreparedChaptersFolder(projectName);
+			try
+			{
+				using (var mono = TempFile.FromResource(Resource1._1Channel, ".wav"))
+				using (var chapter1 = TempFile.WithFilename(ClipRepository.GetPathToLineRecording(projectName, "John", 1, 1)))
+				using (var chapter2 = TempFile.WithFilename(ClipRepository.GetPathToLineRecording(projectName, "John", 2, 1)))
+				{
+					File.Copy(mono.Path, chapter1.Path, true);
+					File.Copy(mono.Path, chapter2.Path, true);
+
+					var progress = new CancelAfterFirstProgressMessage();
+					publishingModel.Publish(progress);
+
+					Assert.That(progress.ErrorEncountered, Is.False);
+					var megavoicePublishRoot = Path.Combine(publishingModel.PublishThisProjectPath, "MegaVoice");
+					Assert.That(publishingModel.PublishingMethod.GetFilePathWithoutExtension(
+						megavoicePublishRoot, "John", 1) + ".wav", Does.Not.Exist,
+						"Chapter 1 was prepared but cancellation struck before Pass 3 could publish it.");
+
+					Assert.That(Directory.GetFiles(preparedChaptersFolder), Is.Empty,
+						"A deliberate cancellation isn't a failure to diagnose, so chapter 1's " +
+						"already-prepared audio should be cleaned up, not left behind.");
+				}
+			}
+			finally
+			{
+				RobustIO.DeleteDirectoryAndContents(publishingModel.PublishThisProjectPath);
+				RobustIO.DeleteDirectoryAndContents(ClipRepository.GetProjectFolder(projectName));
+				RobustIO.DeleteDirectoryAndContents(preparedChaptersFolder);
+			}
+		}
+
+		[Test]
+		public void PublishAllBooks_CancelledDuringFinalization_CleansUpPreparedChaptersFolder()
+		{
+			var publishingInfoProvider = new DummyInfoProvider();
+			var projectName = publishingInfoProvider.Name;
+			var publishingModel = new PublishingModel(publishingInfoProvider)
+			{
+				AudioFormat = "megaVoice",
+				PublishOnlyCurrentBook = false,
+			};
+			var preparedChaptersFolder = ClipRepository.PreparedChaptersFolder(projectName);
+			try
+			{
+				using (var mono = TempFile.FromResource(Resource1._1Channel, ".wav"))
+				using (var chapter1 = TempFile.WithFilename(ClipRepository.GetPathToLineRecording(projectName, "John", 1, 1)))
+				{
+					File.Copy(mono.Path, chapter1.Path, true);
+
+					// A single chapter means Pass 1's loop only ever checks CancelRequested
+					// before chapter 1 (still false then), so cancellation -- set true partway
+					// through preparing that one chapter -- isn't observed until Pass 3's own
+					// loop checks it before that same chapter.
+					var progress = new CancelAfterFirstProgressMessage();
+					publishingModel.Publish(progress);
+
+					Assert.That(progress.ErrorEncountered, Is.False);
+					var megavoicePublishRoot = Path.Combine(publishingModel.PublishThisProjectPath, "MegaVoice");
+					Assert.That(publishingModel.PublishingMethod.GetFilePathWithoutExtension(
+						megavoicePublishRoot, "John", 1) + ".wav", Does.Not.Exist,
+						"Cancellation struck before Pass 3 could publish the prepared chapter.");
+
+					Assert.That(Directory.GetFiles(preparedChaptersFolder), Is.Empty,
+						"A deliberate cancellation isn't a failure to diagnose, so the prepared " +
+						"chapter should be cleaned up, not left behind.");
+				}
+			}
+			finally
+			{
+				RobustIO.DeleteDirectoryAndContents(publishingModel.PublishThisProjectPath);
+				RobustIO.DeleteDirectoryAndContents(ClipRepository.GetProjectFolder(projectName));
+				RobustIO.DeleteDirectoryAndContents(preparedChaptersFolder);
+			}
+		}
+
 		[Test]
 		public void PublishAllBooks_ChapterPauseEnabled_VerseIndexFileReflectsChapterLeadingOffset()
 		{
