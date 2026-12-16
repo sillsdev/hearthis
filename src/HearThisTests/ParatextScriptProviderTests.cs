@@ -83,14 +83,72 @@ namespace HearThisTests
 
 		#endregion
 
+		[Test]
+		public void LoadBook_BreakPoeticLinesIntoBlocksOff_TwoCompleteSentenceProseParagraphsEachFlaggedAsParagraphStart()
+		{
+			// Prose paragraphs always force a new recording-block container at a paragraph
+			// break -- a sentence should never span a genuine prose paragraph boundary -- even
+			// with breakPoeticLinesIntoBlocks off (see the poetic-paragraph test below).
+			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
+			{
+				stub.UsfmTokens = new List<UsfmToken>
+				{
+					new UsfmToken(UsfmTokenType.Book, "id", null, null, "GEN"),
+					new UsfmToken(UsfmTokenType.Chapter, "c", null, null, "1"),
+					new UsfmToken(UsfmTokenType.Paragraph, "p", null, null),
+					new UsfmToken(UsfmTokenType.Verse, "v", null, null, "1"),
+					new UsfmToken(UsfmTokenType.Text, null, "In the beginning, God created the heavens.", null),
+					new UsfmToken(UsfmTokenType.Paragraph, "p", null, null),
+					new UsfmToken(UsfmTokenType.Verse, "v", null, null, "2"),
+					new UsfmToken(UsfmTokenType.Text, null, "The earth was formless and empty.", null)
+				};
+				var psp = new ParatextScriptProvider(stub);
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = false;
+				psp.LoadBook(0); // load Genesis
+
+				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(3));
+				Assert.That(psp.GetBlock(0, 1, 1).Text, Is.EqualTo("In the beginning, God created the heavens."));
+				Assert.That(psp.GetBlock(0, 1, 1).ParagraphStart, Is.True);
+				Assert.That(psp.GetBlock(0, 1, 2).Text, Is.EqualTo("The earth was formless and empty."));
+				Assert.That(psp.GetBlock(0, 1, 2).ParagraphStart, Is.True);
+			}
+		}
+
+		[Test]
+		public void LoadBook_BreakPoeticLinesIntoBlocksOff_ConsecutivePoeticParagraphsStillMergeIntoOneBlock()
+		{
+			// Poetic paragraphs (e.g. q1/q2 lines of verse) still merge when
+			// breakPoeticLinesIntoBlocks is off, unlike prose (see the test above).
+			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
+			{
+				stub.UsfmTokens = new List<UsfmToken>
+				{
+					new UsfmToken(UsfmTokenType.Book, "id", null, null, "GEN"),
+					new UsfmToken(UsfmTokenType.Chapter, "c", null, null, "1"),
+					new UsfmToken(UsfmTokenType.Paragraph, "q1", null, null),
+					new UsfmToken(UsfmTokenType.Verse, "v", null, null, "1"),
+					new UsfmToken(UsfmTokenType.Text, null, "Blessed is the one ", null),
+					new UsfmToken(UsfmTokenType.Paragraph, "q2", null, null),
+					new UsfmToken(UsfmTokenType.Text, null, "who walks not in step with the wicked.", null)
+				};
+				var psp = new ParatextScriptProvider(stub);
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = false;
+				psp.LoadBook(0); // load Genesis
+
+				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(2));
+				Assert.That(psp.GetBlock(0, 1, 1).Text,
+					Is.EqualTo("Blessed is the one who walks not in step with the wicked."));
+			}
+		}
+
 		[TestCase(true)]
 		[TestCase(false)]
-		public void GetScriptLineCountOnUnloadedBookReturnsZero(bool breakAtParagraphBreaks)
+		public void GetScriptLineCountOnUnloadedBookReturnsZero(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(0));
 			}
 		}
@@ -99,13 +157,13 @@ namespace HearThisTests
 		[TestCase(true, false)]
 		[TestCase(false, true)]
 		[TestCase(false, false)]
-		public void LoadBookZero(bool breakAtParagraphBreaks, bool breakByVerse)
+		public void LoadBookZero(bool breakPoeticLinesIntoBlocks, bool breakByVerse)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
 				stub.UsfmTokens = CreateTestGenesis();
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				if (breakByVerse)
 					InitializeRangeToBreakByVerse(psp.ProjectSettings, 001001001, 001050026);
 				psp.LoadBook(0); // load Genesis
@@ -140,15 +198,19 @@ namespace HearThisTests
 
 		[TestCase(true, ExpectedResult = 5)]
 		[TestCase(true, true, ExpectedResult = 5)]
-		[TestCase(false, ExpectedResult = 4)]
-		[TestCase(false, true, ExpectedResult = 4)]
-		public int LoadBook_ParagraphBreakInVerse(bool breakAtParagraphBreaks, bool breakByVerseNumber = false)
+		[TestCase(false, ExpectedResult = 5)]
+		[TestCase(false, true, ExpectedResult = 5)]
+		public int LoadBook_ParagraphBreakInVerse(bool breakPoeticLinesIntoBlocks, bool breakByVerseNumber = false)
 		{
+			// CreateGenesisWithParagraphBreakInVerse's mid-verse paragraph break is prose (a "p"
+			// marker), which always forces a new recording block regardless of
+			// BreakPoeticLinesIntoBlocks -- a sentence should never span a genuine prose paragraph
+			// boundary -- so all four cases produce the same count.
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
 				stub.UsfmTokens = CreateGenesisWithParagraphBreakInVerse();
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				if (breakByVerseNumber)
 					InitializeRangeToBreakByVerse(psp.ProjectSettings, new BCVRef(1, 1, 1), new BCVRef(1, 1, 31));
 				psp.LoadBook(0); // load Genesis
@@ -166,7 +228,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void AdditionalBlockBreakCharacters(bool breakAtParagraphBreaks)
+		public void AdditionalBlockBreakCharacters(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -187,7 +249,7 @@ namespace HearThisTests
 				try
 				{
 					var projectSettings = new ProjectSettings();
-					projectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+					projectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 					projectSettings.AdditionalBlockBreakCharacters = ": $";
 					XmlSerializationHelper.SerializeToFile(projectSettingsFilePath, projectSettings);
 					psp = new ParatextScriptProvider(stub);
@@ -209,7 +271,7 @@ namespace HearThisTests
 		}
 
 		[TestCase(true)]
-		public void ScriptLinesHaveCorrectVerses(bool breakAtParagraphBreaks)
+		public void ScriptLinesHaveCorrectVerses(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -219,7 +281,7 @@ namespace HearThisTests
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Verse, "v", null, null, "1"));
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Text, null, "God created a garden.", null));
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(5));
 				Assert.That(psp.GetScriptBlockCount(0, 2), Is.EqualTo(2));
@@ -241,7 +303,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void HandleTextOnIdLine(bool breakAtParagraphBreaks)
+		public void HandleTextOnIdLine(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -255,7 +317,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Paragraph, "s", null, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 0), Is.EqualTo(1));
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(1));
@@ -268,13 +330,13 @@ namespace HearThisTests
 		[TestCase(true, true)]
 		[TestCase(false)]
 		[TestCase(false, true)]
-		public void LoadBook_EmptyVerse(bool breakAtParagraphBreaks, bool breakByVerse = false)
+		public void LoadBook_EmptyVerse(bool breakPoeticLinesIntoBlocks, bool breakByVerse = false)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
 				stub.UsfmTokens = CreateGenesisWithEmptyVerse();
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				if (breakByVerse)
 					InitializeRangeToBreakByVerse(psp.ProjectSettings, 001001001, 001050026);
 				psp.LoadBook(0); // load Genesis
@@ -288,13 +350,13 @@ namespace HearThisTests
 		/// </summary>
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_MidParaChapterBreak(bool breakAtParagraphBreaks)
+		public void LoadBook_MidParaChapterBreak(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
 				stub.UsfmTokens = CreateJohnWithMidParaChapter();
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(42); // load John
 
 				// Verify heading lines in Chapter 7: Chapter & section head
@@ -332,7 +394,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_TwoVersesMergeToOneLineAndIgnoreNote(bool breakAtParagraphBreaks)
+		public void LoadBook_TwoVersesMergeToOneLineAndIgnoreNote(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -353,7 +415,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "John's favorite verse.", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(3));
 
@@ -363,7 +425,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_BreakAtVerseNumbers_VersesProduceSeparateBlocks(bool breakAtParagraphBreaks)
+		public void LoadBook_BreakAtVerseNumbers_VersesProduceSeparateBlocks(bool breakPoeticLinesIntoBlocks)
 		{
 			var verses = new[] { "1", "2", "3", "4a", "4b-5" };
 
@@ -390,7 +452,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "And God called the light Day, which he separated from the darkness of Night. That was the first day.", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				InitializeRangeToBreakByVerse(psp.ProjectSettings, 001001001, 001001004);
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(verses.Length + 1),
@@ -409,7 +471,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_FootnotesAreNotMadeIntoScriptLines(bool breakAtParagraphBreaks)
+		public void LoadBook_FootnotesAreNotMadeIntoScriptLines(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -420,7 +482,7 @@ namespace HearThisTests
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.End, "f*", null, null));
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Text, null, " Second half of verse 3 here.", null));
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(5));
 			}
@@ -428,7 +490,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_CharStyleBkDoesNotRemoveSpaces(bool breakAtParagraphBreaks)
+		public void LoadBook_CharStyleBkDoesNotRemoveSpaces(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -439,7 +501,7 @@ namespace HearThisTests
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.End, "bk*", null, null));
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Text, null, " means 'beginnings'.", null));
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(5)); // Assuming the above text is a single block.
 				Assert.That(psp.GetBlock(0, 1, 4).Text, Is.EqualTo("The name Genesis means 'beginnings'."));
@@ -448,7 +510,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_CharStyleFigGetsSkipped(bool breakAtParagraphBreaks)
+		public void LoadBook_CharStyleFigGetsSkipped(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -460,7 +522,7 @@ namespace HearThisTests
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.End, "fig*", null, null) { Attributes = figureAttributes });
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Text, null, "the picture.", null));
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(5)); // Assuming the above text is a single block.
 				Assert.That(psp.GetBlock(0, 1, 4).Text, Is.EqualTo("We will ignore the picture."));
@@ -469,7 +531,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_EnsureSpacesBetweenSegments(bool breakAtParagraphBreaks)
+		public void LoadBook_EnsureSpacesBetweenSegments(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -483,7 +545,7 @@ namespace HearThisTests
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.End, "ft*", null, null));
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Text, null, " ko kasanien.", null));
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(5)); // Assuming the above text is a single block.
 				Assert.That(psp.GetBlock(0, 1, 4).Text, Is.EqualTo("Tamatei tol lanu lan mama, 'Ik Petlehem, ko kasanien."));
@@ -492,7 +554,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_TestThatq1Works(bool breakAtParagraphBreaks)
+		public void LoadBook_TestThatq1Works(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -500,7 +562,7 @@ namespace HearThisTests
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Paragraph, "q1", null, null));
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Text, null, "Quoted text here.", null));
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(5));
 			}
@@ -508,7 +570,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_TestThatSubsequentChapterWorks(bool breakAtParagraphBreaks)
+		public void LoadBook_TestThatSubsequentChapterWorks(bool breakPoeticLinesIntoBlocks)
 		{
 			const string quoteText = "Quoted text here.";
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
@@ -519,7 +581,7 @@ namespace HearThisTests
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Verse, "v", null, null, "1"));
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Text, null, quoteText, null));
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(4));
 				Assert.That(psp.GetScriptBlockCount(0, 2), Is.EqualTo(2));
@@ -531,7 +593,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_TestThatSectionsWorks(bool breakAtParagraphBreaks)
+		public void LoadBook_TestThatSectionsWorks(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			const string sectionText = "Section heading text";
@@ -545,7 +607,7 @@ namespace HearThisTests
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Verse, "v", null, null, "1"));
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Text, null, verseText, null));
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 
 				Debug.WriteLine(psp.ToString());
@@ -563,7 +625,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_TestThatRemIsIgnored(bool breakAtParagraphBreaks)
+		public void LoadBook_TestThatRemIsIgnored(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			const string remarkText = "some remark";
@@ -576,7 +638,7 @@ namespace HearThisTests
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Verse, "v", null, null, "1"));
 				stub.UsfmTokens.Add(new UsfmToken(UsfmTokenType.Text, null, verseText, null));
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(5),
 					"Chapter 1 should now have 5 script blocks.");
@@ -586,7 +648,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_TestThatIdIsIgnored(bool breakAtParagraphBreaks)
+		public void LoadBook_TestThatIdIsIgnored(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
@@ -600,7 +662,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, verseText, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(2),
 					"'id' should not be counted in the script blocks.");
@@ -610,7 +672,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void DoNotShowIdHeaderOrTOCText(bool breakAtParagraphBreaks)
+		public void DoNotShowIdHeaderOrTOCText(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
@@ -644,7 +706,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, verseText, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(2),
 					"'id', 'h', 'h#', and 'toc#' should not be counted in the script blocks.");
@@ -674,7 +736,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, " is transliterated.", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = false;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = false;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(2));
 				Assert.That(psp.GetBlock(0, 1, 0).Text, Is.EqualTo("Chapter 1"));
@@ -684,7 +746,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void MultipleUnnestedQuotesInSameParagraph(bool breakAtParagraphBreaks)
+		public void MultipleUnnestedQuotesInSameParagraph(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -705,7 +767,7 @@ namespace HearThisTests
 				try
 				{
 					var projectSettings = new ProjectSettings();
-					projectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+					projectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 					projectSettings.BreakQuotesIntoBlocks = true;
 					XmlSerializationHelper.SerializeToFile(projectSettingsFilePath, projectSettings);
 					psp = new ParatextScriptProvider(stub);
@@ -750,7 +812,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "but his delight is in Yahweh’s law. ", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = false;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = false;
 				psp.LoadBook(18); // load Psalms
 				Assert.That(psp.GetScriptBlockCount(18, 1), Is.EqualTo(2));
 				Assert.That(psp.GetBlock(18, 1, 0).Text, Is.EqualTo("Chapter 1"));
@@ -781,7 +843,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "The wicked are not so, ", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = false;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = false;
 				psp.LoadBook(18); // load Psalms
 				Assert.That(psp.GetScriptBlockCount(18, 1), Is.EqualTo(4));
 				Assert.That(psp.GetBlock(18, 1, 0).Text, Is.EqualTo("Chapter 1"));
@@ -812,7 +874,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "but his delight is in Yahweh’s law. ", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = true;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = true;
 				psp.LoadBook(18); // load Psalms
 				Assert.That(psp.GetScriptBlockCount(18, 1), Is.EqualTo(5));
 				Assert.That(psp.GetBlock(18, 1, 0).Text, Is.EqualTo("Chapter 1"));
@@ -826,7 +888,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void GetNothingForNonExistentBook(bool breakAtParagraphBreaks)
+		public void GetNothingForNonExistentBook(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -839,7 +901,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "blah", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis, which doesn't exist
 				Assert.That(psp.GetScriptBlockCount(0, 0), Is.EqualTo(0));
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(0));
@@ -848,7 +910,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void IntroParagraphsLoadAsChapter0(bool breakAtParagraphBreaks)
+		public void IntroParagraphsLoadAsChapter0(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -867,7 +929,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "Whatever.", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				// Intro
 				Assert.That(psp.GetScriptBlockCount(0, 0), Is.EqualTo(3));
@@ -884,7 +946,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void IncludeParallelPassageReferenceText(bool breakAtParagraphBreaks)
+		public void IncludeParallelPassageReferenceText(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			const string sectionText = "Section heading text";
@@ -904,7 +966,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, verseText, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(4),
 					"'id' should not be counted in the script blocks.");
@@ -919,7 +981,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void DontShowInlineReferenceText(bool breakAtParagraphBreaks)
+		public void DontShowInlineReferenceText(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			const string refText = "Mt 3:20";
@@ -937,7 +999,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Character, "*rq", null, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(2),
 					"'rq' inline stuff should be stripped from the script blocks.");
@@ -948,7 +1010,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_WordInTextDifferentFromWordInGlossary_OnlyWordInTextIncludedInScript(bool breakAtParagraphBreaks)
+		public void LoadBook_WordInTextDifferentFromWordInGlossary_OnlyWordInTextIncludedInScript(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -972,7 +1034,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "; against such things there is no |aw. ", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(47); // load Galatians
 				Assert.That(psp.GetScriptBlockCount(47, 5), Is.EqualTo(2));
 				Assert.That(psp.GetBlock(47, 5, 0).Text, Is.EqualTo("Chapter 5"));
@@ -984,7 +1046,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_ClMarkerBeforeFirstChapter(bool breakAtParagraphBreaks)
+		public void LoadBook_ClMarkerBeforeFirstChapter(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			const string verse2Text = "Second verse text.";
@@ -1005,7 +1067,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, verse2Text, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(2),
 					"Should be 2 script blocks for this chapter.");
@@ -1019,7 +1081,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_ClMarkerAfterChapter(bool breakAtParagraphBreaks)
+		public void LoadBook_ClMarkerAfterChapter(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			const string psalmTwo = "Psalm Two";
@@ -1044,7 +1106,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, verseText, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(2),
 					"Should be 2 script blocks for this chapter.");
@@ -1061,7 +1123,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_CpMarkerAfterChapter(bool breakAtParagraphBreaks)
+		public void LoadBook_CpMarkerAfterChapter(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
@@ -1081,7 +1143,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, verseText, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(2),
 					"Should be 2 script blocks for this chapter.");
@@ -1095,7 +1157,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_ClThenCpMarker(bool breakAtParagraphBreaks)
+		public void LoadBook_ClThenCpMarker(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			const string psalmTwo = "Psalm Two ";
@@ -1118,7 +1180,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, verseText, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(2),
 					"Should be 2 script blocks for this chapter.");
@@ -1131,7 +1193,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void LoadBook_CpThenClMarker(bool breakAtParagraphBreaks)
+		public void LoadBook_CpThenClMarker(bool breakPoeticLinesIntoBlocks)
 		{
 			const string verseText = "Verse text here.";
 			const string psalmTwo = "Psalm Two ";
@@ -1154,7 +1216,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, verseText, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetScriptBlockCount(0, 1), Is.EqualTo(2),
 					"Should be 2 script blocks for this chapter.");
@@ -1167,7 +1229,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void SkippedBlockPersistedWhenReloaded(bool breakAtParagraphBreaks)
+		public void SkippedBlockPersistedWhenReloaded(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -1182,11 +1244,11 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "verse 2 text.", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				psp.GetBlock(0, 1, 1).Skipped = true;
 				psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetBlock(0, 1, 0).Skipped, Is.False);
 				Assert.That(psp.GetBlock(0, 1, 1).Skipped, Is.True);
@@ -1196,7 +1258,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void UnskippedBlockPersistedWhenReloaded(bool breakAtParagraphBreaks)
+		public void UnskippedBlockPersistedWhenReloaded(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -1211,12 +1273,12 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "verse 2 text.", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				psp.GetBlock(0, 1, 1).Skipped = true;
 				psp.GetBlock(0, 1, 1).Skipped = false;
 				psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetBlock(0, 1, 0).Skipped, Is.False);
 				Assert.That(psp.GetBlock(0, 1, 1).Skipped, Is.False);
@@ -1226,7 +1288,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void SkippedStylePersistedWhenReloaded(bool breakAtParagraphBreaks)
+		public void SkippedStylePersistedWhenReloaded(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -1258,11 +1320,11 @@ namespace HearThisTests
 						null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				psp.GetBlock(0, 1, 1).SkipAllBlocksOfThisStyle(true); // section head
 				psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 
 				Debug.WriteLine(psp);
@@ -1280,7 +1342,7 @@ namespace HearThisTests
 				// Now test un-skipping
 				psp.GetBlock(0, 1, 4).SkipAllBlocksOfThisStyle(false); // section head
 				psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetBlock(0, 1, 0).Skipped, Is.False); // chapter number
 				Assert.That(psp.GetBlock(0, 1, 1).Skipped, Is.False); // section head
@@ -1296,7 +1358,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void SelahTreatedAsParagraphStyle(bool breakAtParagraphBreaks)
+		public void SelahTreatedAsParagraphStyle(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -1325,23 +1387,23 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.End, "qs*", null, null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(18); // load Psalms
 
 				Debug.WriteLine(psp);
 
-				var selah = psp.GetBlock(18, 3, breakAtParagraphBreaks ? 5 : 4);
+				var selah = psp.GetBlock(18, 3, breakPoeticLinesIntoBlocks ? 5 : 4);
 				Assert.That(selah.Text, Is.EqualTo("Selah"));
 				Assert.That(selah.ParagraphStyle, Does.StartWith("qs...qs*"));
 				Assert.That(psp.AllEncounteredParagraphStyleNames, Has.Some.StartsWith("qs...qs*"));
 				selah.SkipAllBlocksOfThisStyle(true); // selah
 				psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(18); // load Psalms
 
 				Debug.WriteLine(psp);
 
-				if (breakAtParagraphBreaks)
+				if (breakPoeticLinesIntoBlocks)
 				{
 					Assert.That(psp.GetBlock(18, 3, 5).Skipped, Is.True); // selah in verse 2
 					Assert.That(psp.GetBlock(18, 3, 7).Skipped, Is.True); // selah in verse 3
@@ -1356,7 +1418,7 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void HebrewTitleTreatedAsSeparateBlockRegardlessOfPunctuation(bool breakAtParagraphBreaks)
+		public void HebrewTitleTreatedAsSeparateBlockRegardlessOfPunctuation(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
@@ -1378,7 +1440,7 @@ namespace HearThisTests
 					new UsfmToken(UsfmTokenType.Text, null, "By living according to your word. ", null)
 				};
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(18); // load Psalms
 
 				Debug.WriteLine(psp);
@@ -1420,14 +1482,14 @@ namespace HearThisTests
 
 		[TestCase(true)]
 		[TestCase(false)]
-		public void DefaultFontTakenFromScrText(bool breakAtParagraphBreaks)
+		public void DefaultFontTakenFromScrText(bool breakPoeticLinesIntoBlocks)
 		{
 			using (var stub = new ScriptureStub(TestContext.CurrentContext.Test.ID))
 			{
 				stub.SetDefaultFont("MyFont");
 				stub.UsfmTokens = CreateTestGenesis();
 				var psp = new ParatextScriptProvider(stub);
-				psp.ProjectSettings.BreakAtParagraphBreaks = breakAtParagraphBreaks;
+				psp.ProjectSettings.BreakPoeticLinesIntoBlocks = breakPoeticLinesIntoBlocks;
 				psp.LoadBook(0); // load Genesis
 				Assert.That(psp.GetBlock(0, 1, 0).FontName, Is.EqualTo("MyFont"));
 			}

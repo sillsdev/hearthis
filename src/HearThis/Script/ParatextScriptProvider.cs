@@ -266,8 +266,10 @@ namespace HearThis.Script
 				if (state.ParaTag != null && !MarkerIsReadable(state.ParaTag))
 					continue; // skip any undesired paragraph types
 
-				if ((state.ParaStart && (ProjectSettings.BreakAtParagraphBreaks ||
-					previousTextType != ScrTextType.scVerseText || state.ParaTag?.TextType != ScrTextType.scVerseText))
+				if ((state.ParaStart && (ProjectSettings.BreakPoeticLinesIntoBlocks ||
+					previousTextType != ScrTextType.scVerseText ||
+					state.ParaTag?.TextType != ScrTextType.scVerseText ||
+					!(state.ParaTag?.TextProperties.HasFlag(TextProperties.scPoetic) ?? false)))
 					|| t.Marker == kChapter || t.Marker == "qs" || previousMarker == "qs" || previousMarker == "d" || previousMarker == kChapter)
 					// Even though \qs (Selah) is really a character style, we want to treat it like a separate paragraph.
 					// \d is "Heading - Descriptive Title - Hebrew Subtitle" (TextType is VerseText)
@@ -486,7 +488,7 @@ namespace HearThis.Script
 		public override IBibleStats VersificationInfo { get; }
 
 		public BookSet BookSet => new BookSet(_paratextProject.BooksPresent.Where(Canon.IsBookOTNT));
-		
+
 		public IScrVerseRef FirstAvailableScriptureRef =>
 			_paratextProject.Versification.FirstIncludedVerse(_paratextProject.BooksPresent.First(), 1);
 

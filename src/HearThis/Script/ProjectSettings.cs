@@ -1,7 +1,7 @@
 // --------------------------------------------------------------------------------------------
-#region // Copyright (c) 2016-2025, SIL Global.
-// <copyright from='2016' to='2025' company='SIL Global'>
-//		Copyright (c) 2016-2025, SIL Global.
+#region // Copyright (c) 2016-2026, SIL Global.
+// <copyright from='2016' to='2026' company='SIL Global'>
+//		Copyright (c) 2016-2026, SIL Global.
 //
 //		Distributable under the terms of the MIT License (https://sil.mit-license.org/)
 // </copyright>
@@ -66,9 +66,12 @@ namespace HearThis.Script
 		[XmlAttribute("version")]
 		public int Version { get; set; }
 
+		// The XML attribute name is kept as-is for backward compatibility with existing
+		// project settings files, even though the property was renamed to reflect that it
+		// only affects poetic paragraphs.
 		[XmlAttribute("breakAtParagraphBreaks")]
 		[DefaultValue(false)]
-		public bool BreakAtParagraphBreaks { get; set; }
+		public bool BreakPoeticLinesIntoBlocks { get; set; }
 
 		[XmlAttribute("breakQuotesIntoBlocks")]
 		[DefaultValue(false)]
@@ -171,7 +174,7 @@ namespace HearThis.Script
 		// the user would see an error and the settings would not be lost. But I decided that the
 		// risk is pretty low and that these settings wouldn't be too difficult to recreate if
 		// necessary.
-		
+
 		[XmlAttribute("normalizeVolume")]
 		[DefaultValue(false)]
 		public bool NormalizeVolume { get; set; }
@@ -182,13 +185,13 @@ namespace HearThis.Script
 
 		[XmlElement("ClipPauseNormalization")]
 		public PauseData ClipPause { get; set; }
-		
+
 		[XmlElement("ParagraphPauseNormalization")]
 		public PauseData ParagraphPause { get; set; }
-		
+
 		[XmlElement("SectionPauseNormalization")]
 		public PauseData SectionPause { get; set; }
-		
+
 		[XmlElement("ChapterPauseNormalization")]
 		public PauseData ChapterPause { get; set; }
 

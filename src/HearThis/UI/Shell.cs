@@ -327,7 +327,7 @@ namespace HearThis.UI
 		{
 			var origBreakQuotesIntoBlocksValue = Project.ProjectSettings.BreakQuotesIntoBlocks;
 			var origAddlBlockBreakChars = Project.ProjectSettings.AdditionalBlockBreakCharacters;
-			var origBreakAtParagraphBreaks = Project.ProjectSettings.BreakAtParagraphBreaks;
+			var origBreakPoeticLinesIntoBlocks = Project.ProjectSettings.BreakPoeticLinesIntoBlocks;
 			var origRangesToBreakByVerse =
 				Project.ProjectSettings.RangesToBreakByVerse?.ScriptureRanges?.ToList();
 			var origDisplayNavBtnLabels =
@@ -361,7 +361,7 @@ namespace HearThis.UI
 
 				if (origBreakQuotesIntoBlocksValue != Project.ProjectSettings.BreakQuotesIntoBlocks ||
 					origAddlBlockBreakChars != Project.ProjectSettings.AdditionalBlockBreakCharacters ||
-					origBreakAtParagraphBreaks != Project.ProjectSettings.BreakAtParagraphBreaks ||
+					origBreakPoeticLinesIntoBlocks != Project.ProjectSettings.BreakPoeticLinesIntoBlocks ||
 					((origRangesToBreakByVerse != null && Project.ProjectSettings.RangesToBreakByVerse == null) ||
 						(origRangesToBreakByVerse == null && Project.ProjectSettings.RangesToBreakByVerse != null) ||
 						(origRangesToBreakByVerse != null &&
