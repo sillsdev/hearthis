@@ -2179,15 +2179,20 @@ namespace HearThis.Publishing
 				{
 					// get the length of the block
 					double clipLength;
+					// The chapter's own trailing-edge adjustment only ever applies to its last
+					// block, since nothing in the chapter comes after it. It pads or trims
+					// silence at the very end of the recording, after any real speech, so it
+					// must not be folded into clipLength before that's used to interpolate
+					// verse boundaries within an implicit bridge (see
+					// MakeLabelsForApproximateVerseLocationsInBlock) -- only the chapter's
+					// overall endTime and (for a non-bridge block) its own single label should
+					// grow or shrink by it.
+					double trailingOffsetForThisClip = i == verseFiles.Length - 1 ? trailingOffsetSeconds : 0;
 					using (var b = new WaveFileReader(verseFiles[i]))
 					{
 						clipLength = b.TotalTime.TotalSeconds + (clipDurationAdjustments?[i] ?? 0);
-						// The chapter's own trailing-edge adjustment only ever applies to its
-						// last block, since nothing in the chapter comes after it.
-						if (i == verseFiles.Length - 1)
-							clipLength += trailingOffsetSeconds;
 						//update the endTime for the verse
-						endTime += clipLength;
+						endTime += clipLength + trailingOffsetForThisClip;
 					}
 
 					// REVIEW: Use TryParse to avoid failure for extraneous filename?
@@ -2230,7 +2235,7 @@ namespace HearThis.Publishing
 
 							if (block.CrossesVerseBreak)
 							{
-								MakeLabelsForApproximateVerseLocationsInBlock(clipLength);
+								MakeLabelsForApproximateVerseLocationsInBlock(clipLength, trailingOffsetForThisClip);
 								continue;
 							}
 
@@ -2290,7 +2295,8 @@ namespace HearThis.Publishing
 				}
 			}
 
-			private void MakeLabelsForApproximateVerseLocationsInBlock(double clipLength)
+			private void MakeLabelsForApproximateVerseLocationsInBlock(double clipLength,
+				double trailingOffsetSeconds = 0)
 			{
 				// Unless/until SAB can handle implicit verse bridges, we want to create a label
 				// at approximately the right place (based on verse number offsets in text) for
@@ -2301,8 +2307,9 @@ namespace HearThis.Publishing
 				verseOffsets.Add(textLen);
 				int prevOffset = 0;
 				double start = 0.0;
-				foreach (var verseOffset in verseOffsets)
+				for (int iVerseOffset = 0; iVerseOffset < verseOffsets.Count; iVerseOffset++)
 				{
+					var verseOffset = verseOffsets[iVerseOffset];
 					int ichVerseLim = block.Verse.IndexOf('~', ichVerse);
 					if (ichVerseLim == -1)
 					{
@@ -2315,6 +2322,11 @@ namespace HearThis.Publishing
 						ichVerse = ichVerseLim + 1;
 					}
 					double end = FindEndOfVerse(clipLength, start, prevOffset, verseOffset, block.Text);
+					// The trailing-edge adjustment (if any) pads or trims silence after all of
+					// this block's recorded speech, so it only ever affects the very last
+					// boundary, not the proportional interpolation of the boundaries before it.
+					if (iVerseOffset == verseOffsets.Count - 1)
+						end += trailingOffsetSeconds;
 					if (phraseLevel || currentVerse != prevVerse || currentVerse != nextVerse)
 					{
 						if (!phraseLevel && currentVerse == nextVerse)

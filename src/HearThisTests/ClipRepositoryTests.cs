@@ -1971,6 +1971,34 @@ namespace HearThisTests
 		}
 
 		[Test]
+		public void GetAudacityLabelFileContents_TrailingOffsetOnFinalImplicitVerseBridgeClip_DoesNotShiftInnerBoundary()
+		{
+			var publishingInfoProvider = new DummyInfoProvider();
+			publishingInfoProvider.Verses.Add("v1~2");
+			publishingInfoProvider.VerseOffsets["1~2"] = new List<int>(new[] { 5 });
+			publishingInfoProvider.Text["1~2"] = "0123456789"; // Verse 1 and verse 2 split the text evenly.
+			using (var mono = TempFile.FromResource(Resource1._1Channel, ".wav"))
+			using (var file0 = TempFile.WithFilename("0.wav"))
+			{
+				File.Copy(mono.Path, file0.Path, true);
+				var filesToJoin = new[] { file0.Path };
+
+				var result = ClipRepository.GetAudacityLabelFileContents(filesToJoin, publishingInfoProvider, "Psalms", 5,
+					false, trailingOffsetSeconds: 0.5);
+				var lines = result.Split(new[] { Environment.NewLine }, StringSplitOptions.None)
+					.Where(l => l.Length > 0 && char.IsDigit(l[0])).ToArray();
+
+				// Verse 1 occupies the first half of the recorded (unpadded) clip; the trailing
+				// offset is appended silence/trim at the very end of the recording and must not
+				// shift a boundary that falls entirely within the recorded speech.
+				var verse1End = kMonoSampleDuration / 2;
+				Assert.That(lines[0], Does.StartWith("0\t" + verse1End.ToString("0.######", CultureInfo.InvariantCulture) + "\t"));
+				var verse2End = kMonoSampleDuration + 0.5;
+				Assert.That(lines[1], Does.Contain("\t" + verse2End.ToString("0.######", CultureInfo.InvariantCulture) + "\t2"));
+			}
+		}
+
+		[Test]
 		public void GetAudacityLabelFileContents_NonZeroLeadingOffsetAndClipDurationAdjustments_ShiftsLabelsAccordingly()
 		{
 			var publishingInfoProvider = new DummyInfoProvider();
