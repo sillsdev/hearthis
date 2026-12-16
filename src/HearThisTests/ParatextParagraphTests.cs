@@ -185,6 +185,31 @@ namespace HearThisTests
 		}
 
 		[Test]
+		public void BreakIntoBlocks_IsParagraphStartDefault_OnlyFirstBlockFlaggedAsParagraphStart()
+		{
+			var pp = new ParatextParagraph(_splitter);
+			SetDefaultState(pp);
+			pp.Add("Sentence one. Sentence two.");
+			var blocks = pp.BreakIntoBlocks().ToList();
+			Assert.That(blocks, Has.Count.EqualTo(2));
+			Assert.That(blocks[0].ParagraphStart, Is.True);
+			Assert.That(blocks[1].ParagraphStart, Is.False);
+		}
+
+		[Test]
+		public void BreakIntoBlocks_IsParagraphStartFalse_NoBlockFlaggedAsParagraphStart()
+		{
+			// Used when this accumulated text starts a new recording-block container that is
+			// not a real paragraph break (e.g., a verse-by-verse break requested mid-paragraph).
+			var pp = new ParatextParagraph(_splitter);
+			SetDefaultState(pp);
+			pp.Add("Sentence one. Sentence two.");
+			var blocks = pp.BreakIntoBlocks(false, false).ToList();
+			Assert.That(blocks, Has.Count.EqualTo(2));
+			Assert.That(blocks.Select(b => b.ParagraphStart), Is.All.False);
+		}
+
+		[Test]
 		public void BreakIntoBlocks_TwoSentencesWithinSingleVerse_YieldsTwoBlocksWithSameVerseNumber()
 		{
 			var pp = new ParatextParagraph(_splitter);

@@ -606,7 +606,7 @@ namespace HearThis.UI
 			this._chkBreakAtParagraphBreaks.Name = "_chkBreakAtParagraphBreaks";
 			this._chkBreakAtParagraphBreaks.Size = new System.Drawing.Size(332, 41);
 			this._chkBreakAtParagraphBreaks.TabIndex = 16;
-			this._chkBreakAtParagraphBreaks.Text = "Treat paragraph breaks as separate recording blocks (useful for poetry)";
+			this._chkBreakAtParagraphBreaks.Text = "Treat poetic lines and stanzas as separate recording blocks";
 			this._chkBreakAtParagraphBreaks.TextAlign = System.Drawing.ContentAlignment.BottomLeft;
 			this._chkBreakAtParagraphBreaks.CheckedChanged += new System.EventHandler(this.UpdateWarningTextColor);
 			// 

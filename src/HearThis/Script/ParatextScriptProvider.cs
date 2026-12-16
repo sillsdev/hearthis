@@ -228,6 +228,12 @@ namespace HearThis.Script
 			var chapterLines = GetNewChapterLines(bookData, currentChapter1Based);
 			paragraph.NoteChapterStart();
 
+			// Tracks whether the text currently accumulating in `paragraph` began at a genuine
+			// source paragraph boundary, as opposed to a verse-by-verse break requested by
+			// RangesToBreakByVerse. Read (for the block about to be flushed) just before each
+			// BreakIntoBlocks call below, then updated (for the new container) just after the
+			// StartNewParagraph call that follows it.
+			var currentParagraphIsGenuineStart = true;
 			var passedFirstChapterMarker = false;
 			var chapterLabelScopeIsBook = false;
 			var chapterLabelIsSupplied = false;
@@ -260,8 +266,10 @@ namespace HearThis.Script
 				if (state.ParaTag != null && !MarkerIsReadable(state.ParaTag))
 					continue; // skip any undesired paragraph types
 
-				if ((state.ParaStart && (ProjectSettings.BreakAtParagraphBreaks ||
-					previousTextType != ScrTextType.scVerseText || state.ParaTag?.TextType != ScrTextType.scVerseText))
+				if ((state.ParaStart && (ProjectSettings.BreakPoeticLinesIntoBlocks ||
+					previousTextType != ScrTextType.scVerseText ||
+					state.ParaTag?.TextType != ScrTextType.scVerseText ||
+					!(state.ParaTag?.TextProperties.HasFlag(TextProperties.scPoetic) ?? false)))
 					|| t.Marker == kChapter || t.Marker == "qs" || previousMarker == "qs" || previousMarker == "d" || previousMarker == kChapter)
 					// Even though \qs (Selah) is really a character style, we want to treat it like a separate paragraph.
 					// \d is "Heading - Descriptive Title - Hebrew Subtitle" (TextType is VerseText)
@@ -287,10 +295,12 @@ namespace HearThis.Script
 
 						if (paragraph.HasData)
 						{
-							chapterLines.AddRange(paragraph.BreakIntoBlocks(StylesToSkipByDefault.Contains(paragraph.State.Name)));
+							chapterLines.AddRange(paragraph.BreakIntoBlocks(
+								StylesToSkipByDefault.Contains(paragraph.State.Name), currentParagraphIsGenuineStart));
 						}
 
 						paragraph.StartNewParagraph(state, t.Marker == kChapter);
+						currentParagraphIsGenuineStart = true;
 						var styleName = t.Marker == "qs" ? state.CharTag.Name : state.ParaTag?.Name;
 						if (styleName != null)
 						{
@@ -376,7 +386,14 @@ namespace HearThis.Script
 							if (paragraph.HasData && currentBBBCCVVV > 0 &&
 							    ProjectSettings.RangesToBreakByVerse.Includes(currentBBBCCVVV))
 							{
-								chapterLines.AddRange(paragraph.BreakIntoBlocks(true));
+								// This splits off a new recording block for the verse. Whether
+								// that block is a genuine paragraph start depends on whether the
+								// text being flushed here started at one (currentParagraphIsGenuineStart);
+								// the new, still-empty container that StartNewParagraph is about to
+								// open below is never itself a genuine start, so a multi-verse
+								// sentence (e.g., in the Pauline epistles) split this way doesn't
+								// get a paragraph pause between its later verses.
+								chapterLines.AddRange(paragraph.BreakIntoBlocks(true, currentParagraphIsGenuineStart));
 								treatAsParaBreak = true;
 							}
 							// Note: this logic currently handles only the first verse number in a
@@ -394,7 +411,10 @@ namespace HearThis.Script
 
 						paragraph.NoteVerseStart(sVerse);
 						if (treatAsParaBreak)
+						{
 							paragraph.StartNewParagraph(state, false);
+							currentParagraphIsGenuineStart = false;
+						}
 
 						// Empty \v markers don't count. Set a flag and wait for actual contents
 						lookingForVerseText = true;
@@ -441,7 +461,8 @@ namespace HearThis.Script
 			if (paragraph.HasData)
 			{
 				chapterLines.AddRange(paragraph.BreakIntoBlocks(StylesToSkipByDefault.Contains(paragraph.State.Name) ||
-					(currentBBBCCVVV > 0 && ProjectSettings.RangesToBreakByVerse.Includes(currentBBBCCVVV))));
+					(currentBBBCCVVV > 0 && ProjectSettings.RangesToBreakByVerse.Includes(currentBBBCCVVV)),
+					currentParagraphIsGenuineStart));
 			}
 
 			PopulateSkippedFlag(bookNumber0Based, currentChapter1Based, chapterLines);
@@ -462,10 +483,12 @@ namespace HearThis.Script
 
 		public override bool NestedQuotesEncountered => _sentenceSplitter.NestedQuotesEncountered;
 
+		public override bool TracksParagraphStarts => true;
+
 		public override IBibleStats VersificationInfo { get; }
 
 		public BookSet BookSet => new BookSet(_paratextProject.BooksPresent.Where(Canon.IsBookOTNT));
-		
+
 		public IScrVerseRef FirstAvailableScriptureRef =>
 			_paratextProject.Versification.FirstIncludedVerse(_paratextProject.BooksPresent.First(), 1);
 

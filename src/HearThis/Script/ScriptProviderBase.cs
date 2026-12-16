@@ -37,7 +37,7 @@ namespace HearThis.Script
 		private List<string> _skippedParagraphStyles = new List<string>();
 		private DateTime _dateOfMigrationToHt203;
 		private readonly HashSet<char> _allEncounteredSentenceEndingCharacters = new HashSet<char>();
-		
+
 		public event ScriptBlockChangedHandler ScriptBlockUnskipped;
 		public delegate void ScriptBlockChangedHandler(IScriptProvider sender, int book, int chapter, ScriptLine scriptBlock);
 
@@ -48,7 +48,7 @@ namespace HearThis.Script
 		public abstract void UpdateSkipInfo();
 
 		private static readonly int CurrentDataVersion = Get(() => Settings.Default.CurrentDataVersion);
-		
+
 		protected virtual ChapterRecordingInfoBase GetChapterInfo(int book, int chapter)
 		{
 			return ChapterInfo.Create(new BookInfo(ProjectFolderName, book, this), chapter);
@@ -93,9 +93,11 @@ namespace HearThis.Script
 			}
 		}
 		public abstract IBibleStats VersificationInfo { get; }
-		protected virtual IStyleInfoProvider StyleInfo { get; } 
+		protected virtual IStyleInfoProvider StyleInfo { get; }
 
 		public virtual bool NestedQuotesEncountered => false;
+
+		public virtual bool TracksParagraphStarts => false;
 
 		public ProjectSettings ProjectSettings => _projectSettings;
 
@@ -138,7 +140,7 @@ namespace HearThis.Script
 
 			bool existingHearThisProject = Directory.Exists(ProjectFolderPath) &&
 				Directory.EnumerateFiles(ProjectFolderPath, "*", AllDirectories).Any();
-			
+
 			LoadSkipInfo();
 			LoadProjectSettings(existingHearThisProject);
 			preDataMigrationInitializer?.Invoke();
@@ -292,11 +294,11 @@ namespace HearThis.Script
 						break;
 					case 1:
 						LogMigrationStep();
-						// Original projects always broke at paragraphs,
+						// Original projects always broke at poetic line breaks,
 						// but now the default is to keep them together.
 						// This ensures we don't mess up existing recordings.
 						if (ClipRepository.HasRecordingsForProject(ProjectFolderName))
-							_projectSettings.BreakAtParagraphBreaks = true;
+							_projectSettings.BreakPoeticLinesIntoBlocks = true;
 						break;
 					case 2:
 						if (!_projectSettings.NewlyCreatedSettingsForExistingProject)
@@ -349,7 +351,7 @@ namespace HearThis.Script
 		internal Dictionary<string, List<int>> MigrateDataToVersion4ByShiftingClipsAsNeeded(Stopwatch stopwatch)
 		{
 			var tracker = MigrationProgressTracker.Create(ProjectFolderPath, bookNum => VersificationInfo.GetBookName(bookNum));
-			
+
 			ProcessBlocksWhere(s => StylesToSkipByDefault.Contains(s.ParagraphStyle),
 				delegate(string projectName, string bookName, int chapterIndex, int blockIndex, IScriptProvider scriptProvider)
 				{
@@ -566,7 +568,7 @@ namespace HearThis.Script
 
 		public void SetSkippedStyle(string style, bool skipped)
 		{
-			bool changeMade = false; 
+			bool changeMade = false;
 			lock (_skippedLines)
 			{
 				if (skipped)

@@ -95,7 +95,7 @@ namespace HearThisTests
 		[TestCase(false, 0, false)]
 		[TestCase(false, 1, false)]
 		[TestCase(false, 2, false)]
-		public void Initialize_DataVersion2_BreakAtParagraphBreaksSetCorrectly(bool createClip, int dataVersionNumber, bool expectedResult)
+		public void Initialize_DataVersion2_BreakPoeticLinesIntoBlocksSetCorrectly(bool createClip, int dataVersionNumber, bool expectedResult)
 		{
 			using (var scriptProvider = new TestScriptProviderForMigrationTests((_, projFolderPath, skippedLineInfoPath, projectSettingsPath) =>
 			{
@@ -105,7 +105,7 @@ namespace HearThisTests
 			}))
 			{
 
-				Assert.That(scriptProvider.ProjectSettings.BreakAtParagraphBreaks, Is.EqualTo(expectedResult));
+				Assert.That(scriptProvider.ProjectSettings.BreakPoeticLinesIntoBlocks, Is.EqualTo(expectedResult));
 				Assert.That(scriptProvider.GetVersionNumberFromProjectInfoFile(),
 					Is.EqualTo(Settings.Default.CurrentDataVersion));
 			}

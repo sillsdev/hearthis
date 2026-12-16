@@ -146,7 +146,7 @@ namespace HearThis.UI
 					_project.ProjectSettings.ClauseBreakCharacterSet.Contains(wsChar));
 			}
 
-			_chkBreakAtParagraphBreaks.Checked = _project.ProjectSettings.BreakAtParagraphBreaks;
+			_chkBreakAtParagraphBreaks.Checked = _project.ProjectSettings.BreakPoeticLinesIntoBlocks;
 			_txtClauseSeparatorCharacters.Text = _project.ProjectSettings.ClauseBreakCharactersExcludingWhitespace;
 			_lblWarningExistingRecordings.Visible = ClipRepository.GetDoAnyClipsExistForProject(project.Name);
 			_lblWarningExistingRecordings.ForeColor = _chkBreakAtQuotes.ForeColor;
@@ -346,7 +346,7 @@ namespace HearThis.UI
 				Analytics.Track("Punctuation settings changed", details);
 			}
 
-			projSettings.BreakAtParagraphBreaks = _chkBreakAtParagraphBreaks.Checked;
+			projSettings.BreakPoeticLinesIntoBlocks = _chkBreakAtParagraphBreaks.Checked;
 
 			if (_updatedScriptureRangesToBreakByVerse.Count > 0)
 			{
@@ -485,7 +485,7 @@ namespace HearThis.UI
 			var projSettings = _project.ProjectSettings;
 			_lblWarningExistingRecordings.ForeColor = ((!_chkBreakAtQuotes.Visible || _chkBreakAtQuotes.Checked == projSettings.BreakQuotesIntoBlocks) &&
 				newAdditionalBlockSeparators.SetEquals(projSettings.AdditionalBlockBreakCharacterSet) &&
-				_chkBreakAtParagraphBreaks.Checked == projSettings.BreakAtParagraphBreaks) ?
+				_chkBreakAtParagraphBreaks.Checked == projSettings.BreakPoeticLinesIntoBlocks) ?
 				_chkBreakAtQuotes.ForeColor : AppPalette.Red;
 		}
 

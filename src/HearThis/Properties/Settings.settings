@@ -125,5 +125,17 @@
     <Setting Name="ExternalClipEditorArguments" Type="System.String" Scope="User">
       <Value Profile="(Default)" />
     </Setting>
+    <Setting Name="MaxLeadingSilenceBlipSeconds" Type="System.Double" Scope="Application">
+      <Value Profile="(Default)">0.03</Value>
+    </Setting>
+    <Setting Name="SilenceDetectionNoiseFloorDb" Type="System.Double" Scope="Application">
+      <Value Profile="(Default)">-35</Value>
+    </Setting>
+    <Setting Name="SilenceDetectionMinDurationSeconds" Type="System.Double" Scope="Application">
+      <Value Profile="(Default)">0.05</Value>
+    </Setting>
+    <Setting Name="ExternalProcessTimeoutSeconds" Type="System.Int32" Scope="Application">
+      <Value Profile="(Default)">600</Value>
+    </Setting>
   </Settings>
 </SettingsFile>

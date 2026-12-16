@@ -503,5 +503,41 @@ namespace HearThis.Properties {
 		        this["ExternalClipEditorArguments"] = value;
 	        }
         }
+
+        [global::System.Configuration.ApplicationScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0.03")]
+        public double MaxLeadingSilenceBlipSeconds {
+            get {
+                return ((double)(this["MaxLeadingSilenceBlipSeconds"]));
+            }
+        }
+
+        [global::System.Configuration.ApplicationScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("-35")]
+        public double SilenceDetectionNoiseFloorDb {
+            get {
+                return ((double)(this["SilenceDetectionNoiseFloorDb"]));
+            }
+        }
+
+        [global::System.Configuration.ApplicationScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0.05")]
+        public double SilenceDetectionMinDurationSeconds {
+            get {
+                return ((double)(this["SilenceDetectionMinDurationSeconds"]));
+            }
+        }
+
+        [global::System.Configuration.ApplicationScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("600")]
+        public int ExternalProcessTimeoutSeconds {
+            get {
+                return ((int)(this["ExternalProcessTimeoutSeconds"]));
+            }
+        }
     }
 }
