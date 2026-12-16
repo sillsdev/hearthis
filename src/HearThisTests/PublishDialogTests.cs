@@ -290,6 +290,21 @@ namespace HearThisTests
 		}
 
 		[Test]
+		public void PostHeadingPauseMaxLoweredBelowMin_DoesNotLowerMinWhenClampedMaxStaysAboveIt()
+		{
+			var originalParagraphMax = ParagraphMax.Value;
+			PostHeadingMin.Value = originalParagraphMax - 0.10m;
+			var adjustedMin = PostHeadingMin.Value;
+
+			PostHeadingMax.Value = adjustedMin - 0.20m;
+
+			Assert.That(PostHeadingMax.Value, Is.EqualTo(originalParagraphMax),
+				"PostHeading Max must be clamped up to Paragraph Max.");
+			Assert.That(PostHeadingMin.Value, Is.EqualTo(adjustedMin),
+				"PostHeading Min must not be lowered since the clamped Max is still above it.");
+		}
+
+		[Test]
 		public void ParagraphPauseMin_RaisedAbovePostHeadingPauseMin_RaisesPostHeadingPauseMin_RegardlessOfApplyState()
 		{
 			ParagraphCheckBox.Checked = false;

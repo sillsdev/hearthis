@@ -451,10 +451,20 @@ namespace HearThis.Publishing
 			var cellMax = _tableLayoutPanelAudioNormalization.GetCellPosition(max);
 			var min = (NumericUpDown)_tableLayoutPanelAudioNormalization
 				.GetControlFromPosition(cellMax.Column - 2, cellMax.Row);
-			if (min.Value > max.Value)
-				min.Value = Math.Max(max.Value - min.Increment, min.Minimum);
 
 			bool currentRowIsPostHeadingPause = cellMax.Row == postHeadingPauseRow;
+			if (currentRowIsPostHeadingPause && max.Value < _numericParagraphPauseMax.Value)
+			{
+				// An out-of-range post-heading maximum must be clamped to the paragraph-max
+				// floor before it's used below to decide whether to lower the post-heading
+				// minimum -- otherwise the pre-clamp (too-low) value can pull the minimum down
+				// even though the clamped maximum ends up still above it.
+				EnforcePostHeadingPauseFloor(false);
+				return;
+			}
+
+			if (min.Value > max.Value)
+				min.Value = Math.Max(max.Value - min.Increment, min.Minimum);
 
 			if (!currentRowIsPostHeadingPause &&
 			    _tableLayoutPanelAudioNormalization.RowCount > cellMax.Row + 1 &&
