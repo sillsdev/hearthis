@@ -1871,9 +1871,11 @@ namespace HearThis.Publishing
 			get
 			{
 				var noiseFloorDb = Clamp(Settings.Default.SilenceDetectionNoiseFloorDb,
-					kMinSilenceDetectionNoiseFloorDb, kMaxSilenceDetectionNoiseFloorDb);
+					kMinSilenceDetectionNoiseFloorDb, kMaxSilenceDetectionNoiseFloorDb,
+					DefaultSettingValue(nameof(Settings.Default.SilenceDetectionNoiseFloorDb)));
 				var minDuration = Clamp(Settings.Default.SilenceDetectionMinDurationSeconds,
-					kMinSilenceDetectionMinDurationSeconds, kMaxSilenceDetectionMinDurationSeconds);
+					kMinSilenceDetectionMinDurationSeconds, kMaxSilenceDetectionMinDurationSeconds,
+					DefaultSettingValue(nameof(Settings.Default.SilenceDetectionMinDurationSeconds)));
 				return $"silencedetect=noise={noiseFloorDb.ToString(CultureInfo.InvariantCulture)}dB:" +
 					$"d={minDuration.ToString("0.######", CultureInfo.InvariantCulture)}";
 			}
@@ -1892,10 +1894,25 @@ namespace HearThis.Publishing
 		// mic), not to allow for real content.
 		internal static double MaxStartOfLeadingSilence =>
 			Clamp(Settings.Default.MaxLeadingSilenceBlipSeconds,
-				kMinLeadingSilenceBlipSeconds, kMaxLeadingSilenceBlipSeconds);
+				kMinLeadingSilenceBlipSeconds, kMaxLeadingSilenceBlipSeconds,
+				DefaultSettingValue(nameof(Settings.Default.MaxLeadingSilenceBlipSeconds)));
 
 		private static double Clamp(double value, double min, double max) =>
 			Math.Max(min, Math.Min(max, value));
+
+		// NaN defeats Math.Min/Math.Max's comparisons (every comparison against NaN is false),
+		// so it would otherwise pass through unclamped instead of being caught by min/max. The
+		// only way one of these settings is ever NaN at runtime is a hand-edited
+		// HearThis.exe.config, so substituting the shipped default is as safe as the normal
+		// clamp bounds already are for any other out-of-range hand-edited value.
+		private static double Clamp(double value, double min, double max, double defaultIfNaN) =>
+			Clamp(double.IsNaN(value) ? defaultIfNaN : value, min, max);
+
+		// Gets the setting's own DefaultSettingValueAttribute (in case the value in the
+		// app.config has been changed to an unusable value).
+		private static double DefaultSettingValue(string settingName) =>
+			double.Parse((string)Settings.Default.Properties[settingName].DefaultValue,
+				CultureInfo.InvariantCulture);
 
 		public static double GetDurationOfLeadingSilence(string sourcePath, IProgress progress)
 		{

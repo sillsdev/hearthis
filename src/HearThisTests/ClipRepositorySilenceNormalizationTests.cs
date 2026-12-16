@@ -280,6 +280,56 @@ namespace HearThisTests
 				Settings.Default["SilenceDetectionMinDurationSeconds"] = original;
 			}
 		}
+
+		[Test]
+		public void MaxStartOfLeadingSilence_SettingIsNaN_FallsBackToShippedDefault()
+		{
+			// NaN defeats the Math.Min/Math.Max clamp (every comparison against NaN is false),
+			// so without an explicit check it would pass through unclamped.
+			var original = Settings.Default.MaxLeadingSilenceBlipSeconds;
+			try
+			{
+				Settings.Default["MaxLeadingSilenceBlipSeconds"] = double.NaN;
+
+				Assert.That(ClipRepository.MaxStartOfLeadingSilence, Is.EqualTo(0.03));
+			}
+			finally
+			{
+				Settings.Default["MaxLeadingSilenceBlipSeconds"] = original;
+			}
+		}
+
+		[Test]
+		public void SilenceDetectFilter_NoiseFloorIsNaN_FallsBackToShippedDefault()
+		{
+			var original = Settings.Default.SilenceDetectionNoiseFloorDb;
+			try
+			{
+				Settings.Default["SilenceDetectionNoiseFloorDb"] = double.NaN;
+
+				Assert.That(ClipRepository.SilenceDetectFilter, Does.Contain("noise=-35dB"));
+			}
+			finally
+			{
+				Settings.Default["SilenceDetectionNoiseFloorDb"] = original;
+			}
+		}
+
+		[Test]
+		public void SilenceDetectFilter_MinDurationIsNaN_FallsBackToShippedDefault()
+		{
+			var original = Settings.Default.SilenceDetectionMinDurationSeconds;
+			try
+			{
+				Settings.Default["SilenceDetectionMinDurationSeconds"] = double.NaN;
+
+				Assert.That(ClipRepository.SilenceDetectFilter, Does.Contain("d=0.05"));
+			}
+			finally
+			{
+				Settings.Default["SilenceDetectionMinDurationSeconds"] = original;
+			}
+		}
 		#endregion
 
 		[Test]
